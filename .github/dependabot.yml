@@ -1,0 +1,24 @@
+# Keeps the pins current: the commit SHAs in .github/workflows and the digests
+# in Dockerfile, each with the version beside it. A release is proposed once
+# it is 14 days old. Cargo updates stay manual.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: build

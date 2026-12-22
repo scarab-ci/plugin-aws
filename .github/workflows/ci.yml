@@ -1,8 +1,8 @@
-# Formatting, lints and the crate's tests, on every pull request and every
-# push to main. rust-toolchain.toml pins the toolchain, so rustfmt and clippy
-# are the same here as on a laptop. The tests need no database, no AWS account
-# and make no network calls; `cargo` fetches the `scarab-plugin` git
-# dev-dependency.
+# Formatting, lints, the crate's tests, and the advisories and licences of its
+# dependencies, on every pull request and every push to main.
+# rust-toolchain.toml pins the toolchain, so rustfmt and clippy are the same
+# here as on a laptop. The tests need no database, no AWS account and make no
+# network calls; `cargo` fetches the `scarab-plugin` git dev-dependency.
 name: ci
 
 on:
@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master 2026-12-10
         with:
           # rust-toolchain.toml decides; keep the two equal.
@@ -32,3 +34,15 @@ jobs:
       - run: cargo fmt -- --check
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo test --locked --all-features
+
+  # deny.toml has the policy.
+  deps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check advisories licenses sources

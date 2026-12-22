@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # The AWS plugin for Scarab: gives a Step a short-lived AWS credential through
 # IAM Roles Anywhere. An org admin installs it like any plugin: manifest.json
@@ -13,7 +13,8 @@
 #
 #   docker build -t plugin-aws .
 
-FROM rust:1-bookworm AS chef
+# The version of rust-toolchain.toml. Every image here is pinned by digest.
+FROM rust:1.97.0-bookworm@sha256:8fa55b2f3ddf97471ab6a767bfa3f37e6bad0986ba823e75fea57e2a2a5c3073 AS chef
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         pkg-config \
