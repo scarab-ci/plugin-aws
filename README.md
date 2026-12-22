@@ -513,11 +513,15 @@ Do these in a sandbox AWS account, then correct this README and
 
 ### Release
 
-A `v*` tag publishes the image as that version. `scarab-plugin` is pinned to a
-commit, because no Scarab release has `exchange.host`, `response_headers` and
-`error_type_header` yet. When 0.26.0 is out, change `rev` in `Cargo.toml` to its
-`tag`, run `cargo update -p scarab-plugin`, and add
-`"minimum_scarab_version": "0.26.0"` to `manifest.json`.
+A `v*` tag publishes the image as that version. An org installs `manifest.json`
+at the tag's commit and the image built from the same commit, so the GitHub
+Release names both: the commit, and the digest from the summary of the tag's
+`image` workflow run.
+
+`minimum_scarab_version` in `manifest.json` and the tag of `scarab-plugin` in
+`Cargo.toml` name the same Scarab release, the oldest one that can read the
+manifest. When the manifest starts to use something newer, raise both and run
+`cargo update -p scarab-plugin`.
 
 ## License
 
