@@ -5,13 +5,12 @@ that asks for a cloud identity gets a 15-minute AWS credential for one IAM
 role. It uses [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html),
 so no AWS key is stored in Scarab, and AWS never calls your server.
 
-Status: v0.1.0 has not been tried against AWS yet. Its tests run against a
+Status: the plugin has not been tried against AWS yet. Its tests run against a
 stand-in for the broker and AWS's published signing examples. Do not give it a
 role that can change something until the checks in "Not checked yet", below, are
 done.
 
-It needs a Scarab server later than 0.25.0: 0.26.0, or until that is out an
-image built from Scarab's `main` at `12493c7` or later.
+It needs Scarab 0.26.0 or later on every server of the install.
 
 ## How it works
 
@@ -151,9 +150,7 @@ NetworkPolicy.
    The operator does not have to list the image in
    `plugins.trustedPublishers`: the plugin serves no public endpoint.
 
-   Install it only once every Scarab server replica runs a version that has
-   `exchange.host`, `response_headers` and `error_type_header` (see the top of
-   this page).
+   Install it only once every Scarab server replica runs 0.26.0 or later.
    An older replica cannot read the manifest, and then cannot list any plugin.
    Before rolling the servers back to an older release, uninstall this plugin.
 2. **Bind** the `rolesanywhere` connection. The form is filled in with
@@ -210,16 +207,199 @@ The Step gets `AWS_CONTAINER_CREDENTIALS_FULL_URI` and
 fetch the credential again before it expires.
 
 - **The plugin does not set `AWS_REGION`.** Set it in the Step's `env:`, as
-  above, or pass `--region`.
+  above, or pass `--region`. A Step that got its role from a ServiceAccount on
+  EKS had the region from there: the cluster set `AWS_REGION` and
+  `AWS_DEFAULT_REGION` together with the role. Once the Step has an identity
+  the cluster sets neither, and a call to a regional service fails: the SDK
+  has no region.
 - **One AWS identity per Step.** Two would set the same two variables, and
   Scarab refuses the launch.
-- **Other credentials win.** The SDKs look at `AWS_ACCESS_KEY_ID` and at a web
-  identity token before they look at a container credential. A Step that has
-  either, for example through a ServiceAccount with an IRSA role, uses that
-  one.
+- **Nothing else in the Step may offer AWS credentials.** See the next section.
 - **The CLI or SDK has to know `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`.** It
   came with EKS Pod Identity, at the end of 2023. An older one sends no token
   and gets a 401.
+
+### Which credential the SDK takes
+
+The AWS CLI and SDKs take the first credential they find, and the one from this
+plugin is near the end of their list. The AWS SDK for Go looks in this order;
+the AWS CLI differs in where it puts a profile:
+
+| | Where the SDK looks | Who sets it in a Step |
+|---|---|---|
+| 1 | `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` | the Pipeline, from a secret |
+| 2 | `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE` | EKS, for a ServiceAccount with an IAM role (IRSA) |
+| 3 | a profile in an AWS config file | the repository or the image |
+| 4 | `AWS_CONTAINER_CREDENTIALS_FULL_URI` | **this plugin** |
+| 5 | the node's metadata service | the node |
+
+So a Step with an IRSA role and an identity would call AWS as the IRSA role, and
+nothing would say so. Scarab 0.26.0 keeps the two apart:
+
+- **2.** A Step with `identities:` does not get the ServiceAccount that the
+  install's placement baseline or default profile sets. A Step that names a
+  placement profile with a ServiceAccount beside `identities:` is refused when
+  the Run is created. A Step whose Pod still gets a cloud token, because the
+  `default` ServiceAccount has a role, is refused at launch. See
+  [The ServiceAccount a step does not get](https://thulasi-ram.github.io/scarab-ci/usage/cloud-identities/#the-serviceaccount-a-step-does-not-get).
+- **5.** The chart closes the metadata service to Steps by default, on a cluster
+  whose network enforces NetworkPolicy. So a Step whose identity was withheld
+  has no credential, not the node's.
+- **1 and 3 are yours.** Scarab does not look for access keys in `env:`, in a
+  secret or in the image, or for a config file. Remove the keys when you move a
+  Step to an identity.
+
+`aws sts get-caller-identity` shows which role the Step has.
+
+## Roles for more than one account
+
+### One hub role for a plan
+
+A plan reads many accounts and changes none. Give its Steps one identity, whose
+role may do one thing: assume a read-only role in each account. That is the hub
+role. The Steps below plan two accounts with the identity `tofu-plan`:
+
+```yaml
+- id: plan
+  image: ghcr.io/acme/tofu-ci:<version>   # your own image, with tofu
+  needs: [checkout]
+  security: { run_as_user: 1000 }
+  identities: [tofu-plan]
+  matrix:
+    dimensions:
+      account: [staging, production]
+  env:
+    AWS_CONFIG_FILE: ci/aws-config
+    AWS_PROFILE: plan-${{ matrix.account }}
+    AWS_REGION: eu-west-1
+  command: [tofu, plan]
+```
+
+The AWS config file names the role of each account. `credential_source =
+EcsContainer` says where the first credential comes from: it is the SDKs' name
+for the container credential this plugin gives.
+
+```ini
+# ci/aws-config
+[profile plan-staging]
+role_arn = arn:aws:iam::111122223333:role/tofu-plan
+credential_source = EcsContainer
+region = eu-west-1
+
+[profile plan-production]
+role_arn = arn:aws:iam::444455556666:role/tofu-plan
+credential_source = EcsContainer
+region = eu-west-1
+```
+
+It takes the place of a profile with `web_identity_token_file`. A provider or
+backend with an `assume_role` block of its own needs no config file: it starts
+from the container credential.
+
+**Allow `sts:SetSourceIdentity` on both sides.** IAM Roles Anywhere sets a source
+identity on the session, the certificate's CN, which is the cloud identity's id.
+AWS carries it into every role assumed from there, and refuses a role that does
+not allow it. The hub role's own policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
+      "Resource": [
+        "arn:aws:iam::111122223333:role/tofu-plan",
+        "arn:aws:iam::444455556666:role/tofu-plan"
+      ]
+    }
+  ]
+}
+```
+
+The trust policy of the role in each account:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "AWS": "arn:aws:iam::123456789012:role/scarab-tofu-plan" },
+      "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
+      "Condition": {
+        "StringEquals": { "sts:SourceIdentity": "<cloud identity id>" }
+      }
+    }
+  ]
+}
+```
+
+The condition admits only a session that started with this identity, so anyone
+else who can use the hub role cannot go on from it to this account.
+
+The hub role itself is set up as in "Set up AWS": its trust policy names the
+identity's id, and the profile lists it. CloudTrail in each account shows the
+identity's id as the source identity.
+
+- Any Step with the identity can read every account the hub role reaches. In the
+  Pipeline above, the staging Step could plan production. So keep the roles it
+  assumes read-only, and remember that a plan can read secrets from the state.
+- A session of an assumed role lasts at most an hour. The SDK takes a new one
+  from the container credential, which Scarab keeps fresh.
+- A tool built with the AWS SDK for Go v2 needs its `config` module at 1.27.34
+  (September 2024) or later. An older one reads `EcsContainer` only from
+  `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, which this plugin does not set.
+
+We have not run a role chain against AWS.
+
+### One role per Environment for an apply
+
+An apply changes an account, so do not use a hub role for it. Make one role in
+each account, and one identity for it, defined at that account's Environment:
+
+| Environment | Cloud identity | Role | OU in the role's trust policy |
+|---|---|---|---|
+| `staging` | `tofu-apply` | `arn:aws:iam::111122223333:role/tofu-apply` | the id of `staging` |
+| `production` | `tofu-apply` | `arn:aws:iam::444455556666:role/tofu-apply` | the id of `production` |
+
+```yaml
+environment: production
+steps:
+  - id: apply
+    image: ghcr.io/acme/tofu-ci:<version>
+    security: { run_as_user: 1000 }
+    identities: [tofu-apply]
+    env: { AWS_REGION: eu-west-1 }
+    command: [tofu, apply, -auto-approve]
+```
+
+Both identities have the same name, and each Run gets the one of its
+Environment. The production role then needs production's approval and allowed
+refs, and a staging Run cannot take it: Scarab gives it the other identity, and
+AWS refuses its certificate, whose OU is another id.
+
+A trust anchor and a profile belong to one account, and AWS's docs describe them
+giving out roles of that account. So set up both in each account, every trust
+anchor from the same `ca.pem`.
+
+### One role per repository for a push to ECR
+
+Scarab's [build library](https://github.com/scarab-ci/image) asks for a cloud
+identity `registry` from version 0.4.0. Define one identity in each Project,
+all with one name:
+
+| Project | Cloud identity | The role may push to |
+|---|---|---|
+| `web` | `ecr-push` | `repository/web` |
+| `api` | `ecr-push` | `repository/api` |
+
+An org admin chooses `ecr-push` for `registry` once, on the library's page. No
+Pipeline names it, and each push gets its own Project's role.
+
+The name resolves to the most specific scope that defines it. An `ecr-push` at
+Org scope is what every Project without its own gets, so define none there
+unless its role may push for every Project.
 
 ## Check the trust policy
 
@@ -330,6 +510,12 @@ Do these in a sandbox AWS account, then correct this README and
 `src/refusal.rs`, and release a new version:
 
 - Run the three checks of "Check the trust policy".
+- Run the role chain of "One hub role for a plan", once with
+  `sts:SetSourceIdentity` and once without it in the second role's trust policy.
+  Look up whether AWS asks for `sts:TagSession` there too.
+- Run it again with another id in the second role's `sts:SourceIdentity`
+  condition, and expect AWS to refuse it. AWS's docs say that the key is in the
+  request of a chained role. We have not seen it.
 - Confirm the error type AWS gives for each refusal, and for a wrong
   `profile_arn` and a wrong `trust_anchor_arn`. AWS's page for `CreateSession`
   lists none, so the names in "When it fails" and in `src/refusal.rs` come from
@@ -340,11 +526,15 @@ Do these in a sandbox AWS account, then correct this README and
 
 ### Release
 
-A `v*` tag publishes the image as that version. `scarab-plugin` is pinned to a
-commit, because no Scarab release has `exchange.host`, `response_headers` and
-`error_type_header` yet. When 0.26.0 is out, change `rev` in `Cargo.toml` to its
-`tag`, run `cargo update -p scarab-plugin`, and add
-`"minimum_scarab_version": "0.26.0"` to `manifest.json`.
+A `v*` tag publishes the image as that version. An org installs `manifest.json`
+at the tag's commit and the image built from the same commit, so the GitHub
+Release names both: the commit, and the digest from the summary of the tag's
+`image` workflow run.
+
+`minimum_scarab_version` in `manifest.json` and the tag of `scarab-plugin` in
+`Cargo.toml` name the same Scarab release, the oldest one that can read the
+manifest. When the manifest starts to use something newer, raise both and run
+`cargo update -p scarab-plugin`.
 
 ## License
 

@@ -1,7 +1,7 @@
 [package]
 name = "scarab-plugin-aws"
 edition = "2021"
-version = "0.1.0"
+version = "0.1.1"
 license = "AGPL-3.0-only"
 
 # The AWS plugin (Scarab ADR-0090): serves `certificate` cloud
@@ -48,4 +48,4 @@ zeroize = { version = "1", default-features = false }
 [dev-dependencies]
 # For the manifest test and a fake broker that applies core's own exchange
 # rules. Test-only: not linked into the plugin binary.
-scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", rev = "08ab01820525b6f693b49ee4dcd27fb4b25e8c64" }
+scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", tag = "v0.26.0" }

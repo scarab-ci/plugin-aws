@@ -1,5 +1,6 @@
 {
   "plugin": "aws",
+  "minimum_scarab_version": "0.26.0",
   "image": "ghcr.io/scarab-ci/plugin-aws",
   "capabilities": ["use_connection", "provide_step_credentials"],
   "connections": [{ "name": "rolesanywhere", "auth_schemes": ["none"] }],
