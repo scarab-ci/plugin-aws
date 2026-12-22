@@ -41,7 +41,8 @@ aws rolesanywhere create-trust-anchor --region us-east-1 \
   --name scarab --enabled --source file://source.json
 ```
 
-**2. Role.** Its trust policy says which identity may take it:
+**2. Role.** Its trust policy says which identity may take it, and in which
+Environment. Save it as `trust-policy.json`:
 
 ```json
 {
@@ -57,7 +58,7 @@ aws rolesanywhere create-trust-anchor --region us-east-1 \
         },
         "StringEquals": {
           "aws:PrincipalTag/x509Subject/CN": "<cloud identity id>",
-          "aws:PrincipalTag/x509Subject/OU": "<Environment id, or none>"
+          "aws:PrincipalTag/x509Subject/OU": "<Environment id>"
         }
       }
     }
@@ -65,25 +66,47 @@ aws rolesanywhere create-trust-anchor --region us-east-1 \
 }
 ```
 
+```sh
+aws iam create-role --role-name deploy \
+  --assume-role-policy-document file://trust-policy.json
+```
+
+The new role may do nothing yet. Attach the permissions the Step needs, with
+`aws iam attach-role-policy` or `put-role-policy`; `aws sts
+get-caller-identity` needs none.
+
 Keep all three conditions:
 
 | Condition | Without it |
 |---|---|
 | `aws:SourceArn` | a certificate from any other trust anchor in the account can take the role |
-| `x509Subject/CN` | every certificate identity of the Scarab server can take the role |
-| `x509Subject/OU` | the role does not check which Environment admitted the Step |
+| `x509Subject/CN` | every certificate identity of the Scarab server can take the role, those of other Orgs included |
+| `x509Subject/OU` | a Run with no Environment, on any branch, can take a role meant for an Environment |
 
-- `aws:SourceArn` is the trust anchor's own ARN, never its alias ARN: AWS
-  compares the first one.
+A Scarab server has one CA for all its Orgs. The CN condition is what keeps
+another Org on the same server out.
+
+**Pin the OU to an Environment** for any role that can change something. The
+Environment's approvals and its rules on refs then stand between a push and
+the role.
+
+The OU `none` admits every Run that has no Environment and builds the
+repository's own code: any branch, in every Project the identity's scope
+covers. So anyone who can push a branch to one of those repositories can use
+the role. For an identity at Org scope, that is every repository in the Org. Give
+such a role read-only or cache permissions, never deploy permissions.
+
+- `aws:SourceArn` is the trust anchor's own ARN, the one with its id, never
+  its alias ARN: AWS compares the first one. The identity's settings take the
+  ARN with the id too, for the trust anchor and the profile.
 - The CN is the identity's id, from `GET /v1/orgs/<org>/cloud-identities`. You
   get it when you create the identity, so create the role with a placeholder
   that matches nothing and fill it in afterwards.
 - The OU is the Environment's id, from
-  `GET /v1/orgs/<org>/environments/<name>`, or `none` for Runs with no
-  Environment.
+  `GET /v1/orgs/<org>/environments/<name>`.
 
-**3. Profile.** It lists the roles the trust anchor may give out. Use the same
-region and account.
+**3. Profile.** It lists the roles the trust anchor may give out. Use the trust
+anchor's region and account.
 
 ```sh
 aws rolesanywhere create-profile --region us-east-1 \
@@ -99,11 +122,29 @@ to allow `rolesanywhere:CreateSession`.
 
 ## Install
 
-1. **Org admin:** fetch the manifest at a full commit of this repository,
-   `github.com/scarab-ci/plugin-aws//manifest.json@<commit>`, and install the
-   image built from the same commit, pinned by digest. The operator does not
-   have to list the image in `plugins.trustedPublishers`: the plugin serves no
-   public endpoint.
+The operator first sets `plugins.enabled: true` in the Helm values; it is
+`false` by default. Plugins need a cluster network (CNI) that enforces
+NetworkPolicy.
+
+1. **Install.** An org admin takes the manifest at a full commit of this
+   repository, `github.com/scarab-ci/plugin-aws//manifest.json@<commit>`, and
+   the image built from the same commit, pinned by digest. Read the digest
+   with
+
+   ```sh
+   docker buildx imagetools inspect ghcr.io/scarab-ci/plugin-aws:sha-<commit>
+   ```
+
+   It is also in the summary of that commit's `image` workflow run. To check
+   that the image was built from that commit:
+
+   ```sh
+   gh attestation verify --repo scarab-ci/plugin-aws --source-digest <commit> \
+     oci://ghcr.io/scarab-ci/plugin-aws@<digest>
+   ```
+
+   The operator does not have to list the image in
+   `plugins.trustedPublishers`: the plugin serves no public endpoint.
 
    Install it only once every server replica runs a Scarab release that knows
    `exchange.host`. An older replica cannot read the manifest, and then cannot
@@ -112,7 +153,9 @@ to allow `rolesanywhere:CreateSession`.
 2. **Bind** the `rolesanywhere` connection. The form is filled in with
    `https://rolesanywhere.{region}.amazonaws.com`; bind it as it is. One
    installation then serves every region in the table below.
-3. **Create the identity**, with the installation's name as `plugin`:
+3. **Create the identity** on the org's **Settings → Cloud identities** page, or
+   with `POST /v1/orgs/<org>/cloud-identities`. Like the bind, it asks for
+   your passkey. `plugin` is the installation's name:
 
    ```json
    {
@@ -131,6 +174,15 @@ to allow `rolesanywhere:CreateSession`.
 
    `region` is where the trust anchor and the profile are. It is not where the
    Step has to work.
+4. **Put the identity's id in the role's trust policy**, as the CN, in place of
+   the placeholder, and the Environment's id as the OU:
+
+   ```sh
+   aws iam update-assume-role-policy --role-name deploy \
+     --policy-document file://trust-policy.json
+   ```
+
+   Until then every Run gets `AccessDeniedException`.
 
 ## Use it in a Step
 
@@ -139,6 +191,8 @@ environment: production
 steps:
   - id: deploy
     image: amazon/aws-cli
+    # The image's user is root, and Scarab starts no Step as root.
+    security: { run_as_user: 1000 }
     identities: [deploy-aws]
     env:
       AWS_REGION: ap-south-1
@@ -157,6 +211,32 @@ fetch the credential again before it expires.
   identity token before they look at a container credential. A Step that has
   either, for example through a ServiceAccount with an IRSA role, uses that
   one.
+- **The CLI or SDK has to know `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`.** It
+  came with EKS Pod Identity, at the end of 2023. An older one sends no token
+  and gets a 401.
+
+## Check the trust policy
+
+A trust policy with a condition left out still works, for more Runs than you
+meant, and nothing reports it. So check once that AWS refuses what it should.
+Run `aws sts get-caller-identity` in a Step, as above, three times:
+
+| Run | Identity | Expect |
+|---|---|---|
+| in the Environment | the one the role names | the role's ARN |
+| in the Environment | a second one, created with the same settings and another name | `AccessDeniedException`: its id is another CN |
+| in no Environment | one at Org or Project scope whose id is in the CN of the trust policy | `AccessDeniedException`: its OU is `none` |
+
+- A second identity is how another Org or Project looks to AWS. Delete it
+  afterwards.
+- For an identity that is defined at an Environment, as in "Install", Scarab
+  does the third check itself: a Run with no Environment that asks for it is
+  not created.
+- An identity at Org or Project scope can also be used in your other
+  Environments. Run the third check in one of them too.
+
+A refused Step does not start. The refusal is in the plugin's log and Scarab's
+server log ("When it fails", below), and in CloudTrail.
 
 ## Regions
 
@@ -178,16 +258,18 @@ and the four setting patterns of `manifest.json`. Change them together.
 ## When it fails
 
 The plugin's log has one line per refusal, with the identity and the reason.
-Scarab's server log has the reason too.
+Scarab's server log has the reason too, with each backtick as `'`.
 
 | Reason | Look at |
 |---|---|
 | ``setting `trust_anchor_arn` is in region ...`` | the three region-bound settings have to name one region |
+| ``settings `profile_arn` and `trust_anchor_arn` are in two AWS accounts`` | both ARNs |
 | `AccessDeniedException: ...` | the trust policy's CN, OU and `aws:SourceArn`; that the profile lists the role; that the trust anchor and the profile are enabled; that the trust anchor holds the current CA |
 | `ResourceNotFoundException: ...` | that the trust anchor and the profile exist in the identity's `region` |
 | `ValidationException: ...` | the ARNs |
 | `ThrottlingException: ...` | AWS allows 10 `CreateSession` calls a second per account and region by default |
 | `HTTP <status> from AWS, with no error type: ...` | AWS answered and named no error |
+| `the broker gave no answer within 10s ...` | the server's network path to `rolesanywhere.<region>.amazonaws.com` |
 | `the broker refused ...` | the text is Scarab's own |
 
 The reason starts with AWS's error type. ARNs in AWS's message are replaced with
@@ -195,9 +277,9 @@ the name of the setting that holds them, and the message is left out when it
 could hold part of the signed request.
 CloudTrail has a `CreateSession` event with AWS's side.
 
-The plugin sends a request once more when the first attempt failed within 4
-seconds with a 500, 502 or 503, or without an answer. Scarab retries the
-launch or refresh after that.
+The plugin sends `CreateSession` once more when the first attempt failed within
+4 seconds with a 500, 502 or 503, or without an answer. It asks for a
+certificate once. Scarab retries the launch or refresh after that.
 
 ## Develop
 
@@ -210,10 +292,9 @@ docker build -t plugin-aws .
 The tests need no AWS account and make no network calls.
 `tests/signing_vectors.rs` says where its values come from.
 
-The `scarab-plugin` dev-dependency (the manifest types) is pinned to a Scarab
-release tag. The tag there now, `v0.25.0`, is older than `exchange.host` and
-`response_headers` and cannot read `manifest.json`. To check against a local Scarab checkout, put this
-in `.cargo/config.toml`, which git ignores:
+The `scarab-plugin` dev-dependency (the manifest types and the exchange rules)
+is pinned to a Scarab release tag. To check against a local Scarab checkout,
+put this in `.cargo/config.toml`, which git ignores:
 
 ```toml
 [patch."https://github.com/thulasi-ram/scarab-ci"]
@@ -225,12 +306,25 @@ The patch rewrites `Cargo.lock`. Do not commit that change:
 
 ### Before the first release
 
-1. Release Scarab with `exchange.host` and `response_headers`. Set the
-   `scarab-plugin` tag in `Cargo.toml` to that release and update `Cargo.lock`.
-2. Add the tests that need it: the manifest is one Scarab admits, and the
-   request the plugin sends is one Scarab's exchange rules admit.
-3. Run one Step with `aws sts get-caller-identity` against a real account, and
-   one whose OU does not match, which has to fail.
+1. **Pin a Scarab that can read the manifest.** `scarab-plugin` is at `v0.25.0`,
+   which has no `exchange.host` or `response_headers`, so `tests/manifest.rs`
+   and `tests/exchange.rs` do not compile against it. Once the Scarab change
+   is on its `main`, and before the first push to `main` here, set the
+   dependency in `Cargo.toml` to
+
+   ```toml
+   scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", rev = "<merge commit>" }
+   ```
+
+   and run `cargo update -p scarab-plugin`. Change `rev` to the `tag` of the
+   Scarab release that has it. Until then CI cannot be green here, and an
+   image must not be published.
+2. In the repository's settings: turn on private vulnerability reporting
+   (`SECURITY.md` points to it), and add a ruleset that lets only maintainers
+   create `v*` tags, since a tag publishes a version.
+3. After the first push to `main`, make the package `plugin-aws` public. GitHub
+   creates it private, and a cluster cannot pull it then.
+4. Against a real account, run the three checks of "Check the trust policy".
 
 ## License
 
