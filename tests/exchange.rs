@@ -7,7 +7,7 @@
 //! checks the signature over the bytes that arrived.
 //!
 //! Needs a `scarab-plugin` that knows `exchange.host`, `response_headers` and
-//! `error_type_header`: README, "Before the first release".
+//! `error_type_header`: README, "Release".
 //!
 //! Every exchange here also checks that nothing secret is in the log or in
 //! the refusal ([`Fake::assert_no_secret_in`]), and that core can log the

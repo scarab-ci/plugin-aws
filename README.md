@@ -5,9 +5,13 @@ that asks for a cloud identity gets a 15-minute AWS credential for one IAM
 role. It uses [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html),
 so no AWS key is stored in Scarab, and AWS never calls your server.
 
-Status: not released, and not yet tried against AWS. The first release waits
-for a check in a sandbox AWS account. "Before the first
-release", below, lists what is left.
+Status: v0.1.0 has not been tried against AWS yet. Its tests run against a
+stand-in for the broker and AWS's published signing examples. Do not give it a
+role that can change something until the checks in "Not checked yet", below, are
+done.
+
+It needs a Scarab server later than 0.25.0: 0.26.0, or until that is out an
+image built from Scarab's `main` at `12493c7` or later.
 
 ## How it works
 
@@ -147,8 +151,9 @@ NetworkPolicy.
    The operator does not have to list the image in
    `plugins.trustedPublishers`: the plugin serves no public endpoint.
 
-   Install it only once every Scarab server replica runs the release that has
-   `exchange.host`, `response_headers` and `error_type_header`, or a later one.
+   Install it only once every Scarab server replica runs a version that has
+   `exchange.host`, `response_headers` and `error_type_header` (see the top of
+   this page).
    An older replica cannot read the manifest, and then cannot list any plugin.
    Before rolling the servers back to an older release, uninstall this plugin.
 2. **Bind** the `rolesanywhere` connection. The form is filled in with
@@ -319,27 +324,27 @@ scarab-plugin = { path = "/path/to/scarab-ci/crates/scarab-plugin" }
 The patch rewrites `Cargo.lock`. Do not commit that change:
 `git checkout Cargo.lock` undoes it.
 
-### Before the first release
+### Not checked yet
 
-1. **Pin the Scarab release.** `scarab-plugin` is pinned to a commit, because no
-   release has `exchange.host`, `response_headers` and `error_type_header` yet.
-   Change `rev` in `Cargo.toml` to the `tag` of the release that has them, and
-   run `cargo update -p scarab-plugin`.
-2. In the repository's settings: turn on private vulnerability reporting
-   (`SECURITY.md` points to it), and add a ruleset that lets only maintainers
-   create `v*` tags, since a tag publishes a version.
-3. After the first push to `main`, make the package `plugin-aws` public. GitHub
-   creates it private, and a cluster cannot pull it then.
-4. **Hold the first release (the first `v*` tag) for a live check** in a sandbox
-   AWS account, with the `sha-<commit>` image:
-   - run the three checks of "Check the trust policy";
-   - confirm the error type AWS gives for each refusal, and for a wrong
-     `profile_arn` and a wrong `trust_anchor_arn`. AWS's page for
-     `CreateSession` lists none, so the names in "When it fails" and in
-     `src/refusal.rs` come from its other calls. Correct both places;
-   - check that each name arrives in the `x-amzn-errortype` header: it is on
-     the Run page then. If AWS sends it in the body only, the page has the
-     status alone, and the plugin's log still has the name.
+Do these in a sandbox AWS account, then correct this README and
+`src/refusal.rs`, and release a new version:
+
+- Run the three checks of "Check the trust policy".
+- Confirm the error type AWS gives for each refusal, and for a wrong
+  `profile_arn` and a wrong `trust_anchor_arn`. AWS's page for `CreateSession`
+  lists none, so the names in "When it fails" and in `src/refusal.rs` come from
+  its other calls.
+- Check that each name arrives in the `x-amzn-errortype` header: it is on the
+  Run page then. If AWS sends it in the body only, the page has the status
+  alone, and the plugin's log still has the name.
+
+### Release
+
+A `v*` tag publishes the image as that version. `scarab-plugin` is pinned to a
+commit, because no Scarab release has `exchange.host`, `response_headers` and
+`error_type_header` yet. When 0.26.0 is out, change `rev` in `Cargo.toml` to its
+`tag`, run `cargo update -p scarab-plugin`, and add
+`"minimum_scarab_version": "0.26.0"` to `manifest.json`.
 
 ## License
 
