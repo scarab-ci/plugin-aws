@@ -5,7 +5,8 @@ that asks for a cloud identity gets a 15-minute AWS credential for one IAM
 role. It uses [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html),
 so no AWS key is stored in Scarab, and AWS never calls your server.
 
-Status: not released, and not yet tried against AWS. "Before the first
+Status: not released, and not yet tried against AWS. The first release waits
+for a check in a sandbox AWS account. "Before the first
 release", below, lists what is left.
 
 ## How it works
@@ -146,10 +147,10 @@ NetworkPolicy.
    The operator does not have to list the image in
    `plugins.trustedPublishers`: the plugin serves no public endpoint.
 
-   Install it only once every server replica runs a Scarab release that knows
-   `exchange.host`. An older replica cannot read the manifest, and then cannot
-   list any plugin. Before rolling the server back to such a release,
-   uninstall this plugin.
+   Install it only once every Scarab server replica runs the release that has
+   `exchange.host`, `response_headers` and `error_type_header`, or a later one.
+   An older replica cannot read the manifest, and then cannot list any plugin.
+   Before rolling the servers back to an older release, uninstall this plugin.
 2. **Bind** the `rolesanywhere` connection. The form is filled in with
    `https://rolesanywhere.{region}.amazonaws.com`; bind it as it is. One
    installation then serves every region in the table below.
@@ -235,8 +236,9 @@ Run `aws sts get-caller-identity` in a Step, as above, three times:
 - An identity at Org or Project scope can also be used in your other
   Environments. Run the third check in one of them too.
 
-A refused Step does not start. The refusal is in the plugin's log and Scarab's
-server log ("When it fails", below), and in CloudTrail.
+A refused Step does not start. The Run page says
+`the cloud answered 403 (AccessDeniedException)`. "When it fails", below, says
+where the longer reason is.
 
 ## Regions
 
@@ -257,10 +259,23 @@ and the four setting patterns of `manifest.json`. Change them together.
 
 ## When it fails
 
-The plugin's log has one line per refusal, with the identity and the reason.
-Scarab's server log has the reason too, with each backtick as `'`.
+**The Run page** has what Scarab itself saw: the status of AWS's last answer and
+AWS's name for the error, such as
+`the cloud answered 403 (AccessDeniedException)`. The name is there when AWS
+sends it in the `x-amzn-errortype` header. When AWS gave no answer, the page
+says how far the exchange came. Scarab's docs list
+[what it can say](https://thulasi-ram.github.io/scarab-ci/usage/cloud-identities/#when-an-exchange-gives-no-credential).
+The plugin's own words are never on the page, since everyone who can view the
+Run reads it.
 
-| Reason | Look at |
+**The longer reason** is in two logs, which an operator of the server can read:
+
+- Scarab's server log, on the line `the step credential exchange failed`. Each
+  backtick is a `'` there.
+- The plugin's log, on the line `aws: no session`, with the identity's id and
+  name.
+
+| The longer reason | Look at |
 |---|---|
 | ``setting `trust_anchor_arn` is in region ...`` | the three region-bound settings have to name one region |
 | ``settings `profile_arn` and `trust_anchor_arn` are in two AWS accounts`` | both ARNs |
@@ -268,11 +283,11 @@ Scarab's server log has the reason too, with each backtick as `'`.
 | `ResourceNotFoundException: ...` | that the trust anchor and the profile exist in the identity's `region` |
 | `ValidationException: ...` | the ARNs |
 | `ThrottlingException: ...` | AWS allows 10 `CreateSession` calls a second per account and region by default |
-| `HTTP <status> from AWS, with no error type: ...` | AWS answered and named no error |
+| `HTTP <status> from AWS, with no error type: ...` | AWS answered and named no error; the Run page has the status alone |
 | `the broker gave no answer within 10s ...` | the server's network path to `rolesanywhere.<region>.amazonaws.com` |
 | `the broker refused ...` | the text is Scarab's own |
 
-The reason starts with AWS's error type. ARNs in AWS's message are replaced with
+A reason that comes from AWS starts with AWS's error type. ARNs in AWS's message are replaced with
 the name of the setting that holds them, and the message is left out when it
 could hold part of the signed request.
 CloudTrail has a `CreateSession` event with AWS's side.
@@ -307,8 +322,8 @@ The patch rewrites `Cargo.lock`. Do not commit that change:
 ### Before the first release
 
 1. **Pin a Scarab that can read the manifest.** `scarab-plugin` is at `v0.25.0`,
-   which has no `exchange.host` or `response_headers`, so `tests/manifest.rs`
-   and `tests/exchange.rs` do not compile against it. Once the Scarab change
+   which has no `exchange.host`, `response_headers` or `error_type_header`, so
+   `tests/manifest.rs` and `tests/exchange.rs` do not compile against it. Once the Scarab change
    is on its `main`, and before the first push to `main` here, set the
    dependency in `Cargo.toml` to
 
@@ -324,7 +339,16 @@ The patch rewrites `Cargo.lock`. Do not commit that change:
    create `v*` tags, since a tag publishes a version.
 3. After the first push to `main`, make the package `plugin-aws` public. GitHub
    creates it private, and a cluster cannot pull it then.
-4. Against a real account, run the three checks of "Check the trust policy".
+4. **Hold the first release (the first `v*` tag) for a live check** in a sandbox
+   AWS account, with the `sha-<commit>` image:
+   - run the three checks of "Check the trust policy";
+   - confirm the error type AWS gives for each refusal, and for a wrong
+     `profile_arn` and a wrong `trust_anchor_arn`. AWS's page for
+     `CreateSession` lists none, so the names in "When it fails" and in
+     `src/refusal.rs` come from its other calls. Correct both places;
+   - check that each name arrives in the `x-amzn-errortype` header: it is on
+     the Run page then. If AWS sends it in the body only, the page has the
+     status alone, and the plugin's log still has the name.
 
 ## License
 
