@@ -14,10 +14,10 @@
           "pattern": "arn:aws(-us-gov)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,512}"
         },
         "profile_arn": {
-          "pattern": "arn:aws(-us-gov)?:rolesanywhere:[a-z0-9-]{1,63}:[0-9]{12}:profile/[a-f0-9]{8}(-[a-z0-9]{4}){3}-[a-z0-9]{12}"
+          "pattern": "arn:aws(-us-gov)?:rolesanywhere:[a-z0-9-]{1,63}:[0-9]{12}:profile/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
         },
         "trust_anchor_arn": {
-          "pattern": "arn:aws(-us-gov)?:rolesanywhere:[a-z0-9-]{1,63}:[0-9]{12}:trust-anchor/[a-f0-9]{8}(-[a-z0-9]{4}){3}-[a-z0-9]{12}"
+          "pattern": "arn:aws(-us-gov)?:rolesanywhere:[a-z0-9-]{1,63}:[0-9]{12}:trust-anchor/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
         }
       },
       "exchange": {

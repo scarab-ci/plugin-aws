@@ -5,12 +5,13 @@
 //! The key lives in this process's memory for the length of the exchange and
 //! is never sent. Each exchange makes a new one.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
+use tokio::time::Instant;
 use zeroize::Zeroize;
 
 use crate::broker::Broker;
@@ -18,9 +19,9 @@ use crate::refusal::Refusal;
 use crate::settings::Settings;
 use crate::{session, sigv4};
 
-/// A first CreateSession that failed within this time is sent once more. A
-/// slower one is not: core waits 15 s for a refresh, and tries it again
-/// itself.
+/// A first CreateSession that failed within this time is sent once more:
+/// this, the pause and `broker::REQUEST_TIMEOUT` fit in the 15 s core waits
+/// for a refresh. Core tries a slower one again itself.
 const RETRY_WITHIN: Duration = Duration::from_secs(4);
 const RETRY_PAUSE: Duration = Duration::from_millis(500);
 
@@ -66,6 +67,12 @@ pub async fn exchange(
         )
     })?;
 
+    if !is_host(host) {
+        return Err(Refusal::Request(
+            "the `destination` Scarab named is not a host this plugin can sign for".into(),
+        ));
+    }
+
     let key = KeyPair::generate()?;
     let leaf = broker.sign(&request.exchange_token, &key.csr()?).await?;
     let serial = serial_of(&leaf.certificate)?;
@@ -97,16 +104,40 @@ pub async fn exchange(
     }
     let answer = answer?;
     if !answer.from_aws {
-        return Err(Refusal::from_broker("the CreateSession request", &answer));
+        return Err(Refusal::from_broker(
+            "the CreateSession request",
+            &answer,
+            &request.exchange_token,
+        ));
     }
     if answer.status != 201 {
-        return Err(Refusal::from_aws(&answer, settings));
+        return Err(Refusal::from_aws(
+            &answer,
+            settings,
+            &request.exchange_token,
+        ));
     }
-    let document = session::credential_document(&answer.body).map_err(Refusal::Aws)?;
+    let document = session::credential_document(&answer.body, OffsetDateTime::now_utc())
+        .map_err(Refusal::Aws)?;
     Ok(StepCredentialAnswer {
         credential_document: STANDARD.encode(&document.json),
         expires_at: document.expires_at,
     })
+}
+
+/// Is `destination` a DNS name or an IPv4 address, with or without a port?
+/// It goes into the canonical request, where a line break would start
+/// another header.
+fn is_host(destination: &str) -> bool {
+    let (host, port) = match destination.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (destination, None),
+    };
+    !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        && port.is_none_or(|p| p.parse::<u16>().is_ok())
 }
 
 /// A failure that may pass: no connection to the broker, or a 5xx.

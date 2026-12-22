@@ -39,15 +39,18 @@ const CONNECTION_MARK: HeaderName = HeaderName::from_static("x-scarab-connection
 
 /// The largest answer read: the broker passes on at most 64 KiB.
 const MAX_ANSWER_BYTES: usize = 64 * 1024;
-/// How long one request may take. Core waits 60 s for a launch and 15 s for
-/// a refresh; an exchange is two of these requests, or three.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long one request may take. Core gives a whole exchange 60 s at a
+/// launch and 15 s at a refresh. The sign call takes well under a second, so
+/// a CreateSession that AWS does not answer ends, with a reason, before core
+/// stops waiting. `exchange::RETRY_WITHIN` counts on this value too.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A client of the broker.
 pub struct Broker {
     http: reqwest::Client,
     base: String,
     token_file: PathBuf,
+    request_timeout: Duration,
 }
 
 /// The certificate core signed for the plugin's key.
@@ -68,10 +71,12 @@ pub struct Answer {
 }
 
 impl Broker {
-    pub fn new(cfg: &Config) -> Result<Self, String> {
+    /// A client that gives each request `request_timeout`:
+    /// [`REQUEST_TIMEOUT`], or less in a test.
+    pub fn new(cfg: &Config, request_timeout: Duration) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(request_timeout)
             // A redirect or a proxy would send the tokens elsewhere.
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
@@ -81,6 +86,7 @@ impl Broker {
             http,
             base: cfg.broker_url.clone(),
             token_file: cfg.broker_token_file.clone(),
+            request_timeout,
         })
     }
 
@@ -95,11 +101,12 @@ impl Broker {
                 "exchange_token": exchange_token,
                 "csr": STANDARD.encode(csr_der),
             }));
-        let answer = read(request).await?;
+        let answer = self.read(request, "").await?;
         if answer.status != 200 {
             return Err(Refusal::from_broker(
                 "to sign the certificate request",
                 &answer,
+                exchange_token,
             ));
         }
         serde_json::from_slice(&answer.body).map_err(|_| {
@@ -132,7 +139,50 @@ impl Broker {
             ))
             .headers(headers)
             .body(request.body.to_vec());
-        read(request).await
+        self.read(request, "; AWS may be slow or out of the broker's reach")
+            .await
+    }
+
+    /// Send `request` and read the answer whole. `if_late` ends the sentence
+    /// for an answer that did not come in time.
+    async fn read(
+        &self,
+        request: reqwest::RequestBuilder,
+        if_late: &str,
+    ) -> Result<Answer, Refusal> {
+        let failed = |e: reqwest::Error| {
+            Refusal::Broker(if e.is_timeout() && !e.is_connect() {
+                format!(
+                    "the broker gave no answer within {:?}{if_late}",
+                    self.request_timeout
+                )
+            } else {
+                format!("the broker could not be reached: {}", e.without_url())
+            })
+        };
+        let mut resp = request.send().await.map_err(failed)?;
+        let status = resp.status().as_u16();
+        let from_aws = resp.headers().contains_key(CONNECTION_MARK);
+        let aws_error_type = resp
+            .headers()
+            .get(X_AMZN_ERRORTYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(failed)? {
+            if body.len() + chunk.len() > MAX_ANSWER_BYTES {
+                return Err(Refusal::Broker(format!(
+                    "the broker answered with more than {MAX_ANSWER_BYTES} bytes"
+                )));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(Answer {
+            status,
+            from_aws,
+            aws_error_type,
+            body,
+        })
     }
 
     fn token(&self) -> Result<String, Refusal> {
@@ -156,38 +206,4 @@ fn sensitive(value: &str) -> Result<HeaderValue, Refusal> {
         .map_err(|_| Refusal::Internal("a header value is not visible ASCII".into()))?;
     value.set_sensitive(true);
     Ok(value)
-}
-
-async fn read(request: reqwest::RequestBuilder) -> Result<Answer, Refusal> {
-    let unreachable = |e: reqwest::Error| {
-        Refusal::Broker(format!(
-            "the broker could not be reached: {}",
-            e.without_url()
-        ))
-    };
-    let mut resp = request.send().await.map_err(unreachable)?;
-    let header = |name: HeaderName| {
-        resp.headers()
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string)
-    };
-    let status = resp.status().as_u16();
-    let from_aws = resp.headers().contains_key(CONNECTION_MARK);
-    let aws_error_type = header(X_AMZN_ERRORTYPE);
-    let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(unreachable)? {
-        if body.len() + chunk.len() > MAX_ANSWER_BYTES {
-            return Err(Refusal::Broker(format!(
-                "the broker answered with more than {MAX_ANSWER_BYTES} bytes"
-            )));
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(Answer {
-        status,
-        from_aws,
-        aws_error_type,
-        body,
-    })
 }

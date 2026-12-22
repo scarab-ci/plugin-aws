@@ -4,7 +4,7 @@ edition = "2021"
 version = "0.1.0"
 license = "AGPL-3.0-only"
 
-# The AWS plugin (ADR-0090, git-bug b4f62b0): serves `certificate` cloud
+# The AWS plugin (Scarab ADR-0090): serves `certificate` cloud
 # identities with AWS IAM Roles Anywhere. For each Step credential core asks
 # for, it makes a P-256 key, has core sign a certificate for it, signs one
 # CreateSession request, sends it through the broker and returns the STS
@@ -27,7 +27,7 @@ name = "scarab-plugin-aws"
 path = "src/main.rs"
 
 [dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "signal", "sync"] }
 axum = { version = "0.8" }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 serde = { version = "1", features = ["derive"] }
@@ -49,8 +49,6 @@ zeroize = { version = "1", default-features = false }
 # For the manifest test and a fake broker that applies core's own exchange
 # rules. Test-only: not linked into the plugin binary.
 #
-# BEFORE THE FIRST RELEASE: change the tag to the first Scarab release that
-# has `exchange.host` and `response_headers` (git-bug b4f62b0). v0.25.0 is
-# older and cannot read manifest.json. README, "Develop", has the local
-# override until then.
+# This tag is too old for manifest.json. README, "Before the first release",
+# step 1, says what to pin instead and when.
 scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", tag = "v0.25.0" }

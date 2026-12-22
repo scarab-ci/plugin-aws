@@ -56,3 +56,59 @@ impl Config {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(env: &[(&str, &str)]) -> Result<Config, String> {
+        Config::from_lookup(|key| {
+            env.iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| value.to_string())
+        })
+    }
+
+    #[test]
+    fn what_is_not_set_has_a_default_and_a_trailing_slash_goes() {
+        let cfg = read(&[("SCARAB_BROKER_URL", " http://10.0.0.1:9000/ ")]).unwrap();
+        assert_eq!(cfg.broker_url, "http://10.0.0.1:9000");
+        assert_eq!(cfg.broker_token_file, PathBuf::from(DEFAULT_TOKEN_FILE));
+        assert_eq!(cfg.port, DEFAULT_ENDPOINT_PORT);
+
+        let cfg = read(&[
+            ("SCARAB_BROKER_URL", "https://broker"),
+            ("SCARAB_BROKER_TOKEN_FILE", "/token"),
+            ("SCARAB_ENDPOINT_PORT", "9090"),
+        ])
+        .unwrap();
+        assert_eq!(cfg.broker_token_file, PathBuf::from("/token"));
+        assert_eq!(cfg.port, 9090);
+    }
+
+    /// Kills: a plugin that starts and cannot be reached or cannot reach the
+    /// broker.
+    #[test]
+    fn a_value_that_cannot_work_is_refused_by_name() {
+        let url = ("SCARAB_BROKER_URL", "http://broker");
+        for (name, env) in [
+            ("SCARAB_BROKER_URL", vec![]),
+            ("SCARAB_BROKER_URL", vec![("SCARAB_BROKER_URL", "  ")]),
+            (
+                "SCARAB_BROKER_URL",
+                vec![("SCARAB_BROKER_URL", "broker:9000")],
+            ),
+            (
+                "SCARAB_ENDPOINT_PORT",
+                vec![url, ("SCARAB_ENDPOINT_PORT", "0")],
+            ),
+            (
+                "SCARAB_ENDPOINT_PORT",
+                vec![url, ("SCARAB_ENDPOINT_PORT", "x")],
+            ),
+        ] {
+            let refusal = read(&env).unwrap_err();
+            assert!(refusal.contains(name), "{env:?}: {refusal}");
+        }
+    }
+}

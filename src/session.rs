@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 use crate::settings::Settings;
 
@@ -15,6 +15,10 @@ use crate::settings::Settings;
 /// `manifest.json` holds the request to. AWS takes the smaller of this and
 /// the profile's duration, which is 900 s or more.
 pub const DURATION_SECONDS: u32 = 900;
+/// The latest expiry taken, from now: [`DURATION_SECONDS`] and five minutes
+/// for clocks that differ. A credential that lasts longer is not the one the
+/// plugin asked for.
+const LATEST_EXPIRY: Duration = Duration::minutes(20);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,8 +74,11 @@ pub struct CredentialDocument {
 }
 
 /// The credential document for the session in `answer`, the body of
-/// CreateSession's 201.
-pub fn credential_document(answer: &[u8]) -> Result<CredentialDocument, String> {
+/// CreateSession's 201, read at `now`.
+pub fn credential_document(
+    answer: &[u8],
+    now: OffsetDateTime,
+) -> Result<CredentialDocument, String> {
     // serde_json's message can quote a value, so it is left out.
     let answer: CreateSessionAnswer = serde_json::from_slice(answer).map_err(|_| {
         "AWS answered CreateSession with a body that holds no `credentialSet` this plugin can read"
@@ -84,9 +91,17 @@ pub fn credential_document(answer: &[u8]) -> Result<CredentialDocument, String> 
         .ok_or("AWS answered CreateSession with an empty `credentialSet`")?
         .credentials;
     let expires_at = OffsetDateTime::parse(&credentials.expiration, &Rfc3339)
-        .map_err(|_| "AWS answered CreateSession with an `expiration` that is not RFC 3339")?
-        .unix_timestamp();
+        .map_err(|_| "AWS answered CreateSession with an `expiration` that is not RFC 3339")?;
+    if expires_at > now + LATEST_EXPIRY {
+        return Err(
+            "AWS answered CreateSession with an `expiration` more than 20 minutes ahead; the              plugin asks for 15. Check the clock of the plugin's node"
+                .into(),
+        );
+    }
     let json = serde_json::to_vec(&credentials)
         .map_err(|_| "the credential document could not be written")?;
-    Ok(CredentialDocument { json, expires_at })
+    Ok(CredentialDocument {
+        json,
+        expires_at: expires_at.unix_timestamp(),
+    })
 }

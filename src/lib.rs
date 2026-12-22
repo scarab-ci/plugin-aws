@@ -12,22 +12,26 @@ pub mod broker;
 pub mod config;
 pub mod exchange;
 pub mod partition;
+mod quote;
 pub mod refusal;
 pub mod session;
 pub mod settings;
 pub mod sigv4;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::StatusCode;
+use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
+use tokio::sync::Semaphore;
 
-use broker::Broker;
+use broker::{Broker, REQUEST_TIMEOUT};
 pub use config::Config;
 use exchange::StepCredentialRequest;
 use refusal::Refusal;
@@ -35,11 +39,23 @@ use refusal::Refusal;
 /// The largest request body read. Core sends a token, an identity and four
 /// settings of at most 2048 characters each.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
+/// How long one step credential request may take, its body and its wait for
+/// a turn included. It is what core waits at a launch.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(60);
+/// How many are served at a time; the others wait their turn. Each holds at
+/// most a request and an answer of 64 KiB, and the Pod has 256 MiB.
+const MAX_IN_FLIGHT: usize = 256;
 
 /// `POST /step-credential` for core, `GET /healthz` for a probe.
 pub fn router(broker: Arc<Broker>) -> Router {
     Router::new()
-        .route("/step-credential", post(step_credential))
+        .route(
+            "/step-credential",
+            post(step_credential).layer(from_fn_with_state(
+                Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+                bounded,
+            )),
+        )
         .route("/healthz", get(healthz))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(broker)
@@ -47,6 +63,24 @@ pub fn router(broker: Arc<Broker>) -> Router {
 
 async fn healthz() -> &'static str {
     "ok"
+}
+
+/// Serve `request` within [`REQUEST_DEADLINE`], in one of the `turns`.
+async fn bounded(State(turns): State<Arc<Semaphore>>, request: Request, next: Next) -> Response {
+    let served = async {
+        let _turn = turns.acquire().await;
+        next.run(request).await
+    };
+    match tokio::time::timeout(REQUEST_DEADLINE, served).await {
+        Ok(response) => response,
+        Err(_) => {
+            let refusal = Refusal::Internal(format!(
+                "the plugin did not finish within {REQUEST_DEADLINE:?}"
+            ));
+            tracing::warn!(error = %refusal, "aws: no session");
+            refuse(&refusal)
+        }
+    }
 }
 
 async fn step_credential(State(broker): State<Arc<Broker>>, body: Bytes) -> Response {
@@ -96,7 +130,7 @@ pub async fn serve(
     cfg: &Config,
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> Result<(), String> {
-    let broker = Arc::new(Broker::new(cfg)?);
+    let broker = Arc::new(Broker::new(cfg, REQUEST_TIMEOUT)?);
     let addr = std::net::SocketAddr::from(([0, 0, 0, 0], cfg.port));
     let listener = tokio::net::TcpListener::bind(addr)
         .await

@@ -2,24 +2,15 @@
 //! core with. Core keeps at most 300 characters of them, inside its own
 //! sentence that the plugin gave no credential.
 //!
-//! AWS's answer to a signature it does not accept can hold the canonical
-//! request, certificate included. So a text from AWS or the broker is quoted
-//! only when it holds nothing that could be a certificate, a signature, a
-//! hash or a token ([`quotable`]). Core has the same rule and drops the whole
-//! reason, so an ARN in AWS's message is replaced with the name of the
-//! setting that holds it.
+//! What AWS or the broker wrote is quoted only when it passes [`quotable`].
+//! An ARN in AWS's message is replaced with the name of the setting that
+//! holds it: core would take the id in it for a secret and drop the reason.
 
 use serde_json::Value;
 
 use crate::broker::Answer;
+use crate::quote::{one_line, quotable, MAX_OPAQUE_RUN};
 use crate::settings::Settings;
-
-/// The longest text quoted from an answer, in characters: it leaves room
-/// for the error type and what to check in the 300 core keeps.
-const MAX_QUOTED_CHARS: usize = 140;
-/// The longest run of characters that is not taken for a secret
-/// ([`holds_opaque_run`]). An error type name is held to it too.
-const MAX_OPAQUE_RUN: usize = 31;
 
 /// Why an exchange gave no credential. The text names no credential, key,
 /// certificate or signed request.
@@ -46,19 +37,21 @@ impl std::fmt::Display for Refusal {
 }
 
 impl Refusal {
-    /// The broker's own refusal of `what`.
-    pub fn from_broker(what: &str, answer: &Answer) -> Self {
+    /// The broker's own refusal of `what`, in the exchange that
+    /// `exchange_token` is for.
+    pub fn from_broker(what: &str, answer: &Answer, exchange_token: &str) -> Self {
         let mut text = format!("the broker refused {what} with {}", answer.status);
-        if let Some(why) = quotable(&String::from_utf8_lossy(&answer.body)) {
+        if let Some(why) = quotable(&String::from_utf8_lossy(&answer.body), exchange_token) {
             text.push_str(": ");
             text.push_str(&why);
         }
         Refusal::Broker(text)
     }
 
-    /// AWS's refusal of CreateSession for an identity with `settings`:
+    /// AWS's refusal of CreateSession for an identity with `settings`, in the
+    /// exchange that `exchange_token` is for:
     /// `AccessDeniedException: <AWS's message>. Check ...`.
-    pub fn from_aws(answer: &Answer, settings: &Settings) -> Self {
+    pub fn from_aws(answer: &Answer, settings: &Settings, exchange_token: &str) -> Self {
         let body: Value = serde_json::from_slice(&answer.body).unwrap_or(Value::Null);
         let field = |names: &[&str]| {
             names
@@ -69,14 +62,14 @@ impl Refusal {
         let named = answer
             .aws_error_type
             .as_deref()
-            .or_else(|| field(&["__type", "code", "Code"]))
-            .and_then(error_type_name);
+            .and_then(error_type_name)
+            .or_else(|| field(&["__type", "code", "Code"]).and_then(error_type_name));
         let mut text = match named {
             Some(name) => format!("{name}: "),
             None => format!("HTTP {} from AWS, with no error type: ", answer.status),
         };
-        if let Some(message) =
-            field(&["message", "Message"]).and_then(|m| quotable(&without_arns(m, settings)))
+        if let Some(message) = field(&["message", "Message"])
+            .and_then(|m| quotable(&without_arns(&one_line(m), settings), exchange_token))
         {
             text.push_str(message.trim_end_matches('.'));
             text.push_str(". ");
@@ -132,38 +125,4 @@ fn error_type_name(raw: &str) -> Option<&str> {
         && name.len() <= MAX_OPAQUE_RUN
         && name.bytes().all(|b| b.is_ascii_alphanumeric()))
     .then_some(name)
-}
-
-/// `text` as one line of at most [`MAX_QUOTED_CHARS`], or `None` when it is
-/// empty or holds an opaque run anywhere, the part that would be cut off
-/// included.
-pub fn quotable(text: &str) -> Option<String> {
-    if holds_opaque_run(text) {
-        return None;
-    }
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let line: String = line
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_QUOTED_CHARS)
-        .collect();
-    (!line.is_empty()).then_some(line)
-}
-
-/// Does `text` hold a run longer than [`MAX_OPAQUE_RUN`] that could be a
-/// secret, as core judges it: any run of `[A-Za-z0-9+=]`, or one of
-/// `[A-Za-z0-9+/=_-]` that mixes upper case, lower case and digits?
-fn holds_opaque_run(text: &str) -> bool {
-    let narrow = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '=');
-    let wide = |c: char| narrow(c) || matches!(c, '/' | '_' | '-');
-    let mixed = |run: &str| {
-        run.bytes().any(|b| b.is_ascii_uppercase())
-            && run.bytes().any(|b| b.is_ascii_lowercase())
-            && run.bytes().any(|b| b.is_ascii_digit())
-    };
-    text.split(|c| !narrow(c))
-        .any(|run| run.len() > MAX_OPAQUE_RUN)
-        || text
-            .split(|c| !wide(c))
-            .any(|run| run.len() > MAX_OPAQUE_RUN && mixed(run))
 }

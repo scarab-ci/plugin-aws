@@ -2,7 +2,9 @@
 //! matched each against its pattern. What is checked here is what a pattern
 //! cannot say: that the four belong together. A trust anchor in another
 //! region than `region` is refused by AWS with a message that does not name
-//! the region, so the mismatch is reported before the request is sent.
+//! the region, so the mismatch is reported before the request is sent. The
+//! same goes for a profile and a trust anchor in two accounts. The role's
+//! account is left to AWS, whose docs do not say that it must be the same.
 
 use serde::Deserialize;
 
@@ -22,6 +24,7 @@ struct Arn<'a> {
     partition: &'a str,
     service: &'a str,
     region: &'a str,
+    account: &'a str,
     resource: &'a str,
 }
 
@@ -33,11 +36,11 @@ impl<'a> Arn<'a> {
             return None;
         }
         let (partition, service, region) = (next()?, next()?, next()?);
-        let _account = next()?;
         Some(Self {
             partition,
             service,
             region,
+            account: next()?,
             resource: next()?,
         })
     }
@@ -49,6 +52,7 @@ impl Settings {
     pub fn check(&self) -> Result<(), String> {
         let partition =
             Partition::of_region(&self.region).map_err(|why| format!("setting `region`: {why}"))?;
+        let mut accounts = Vec::new();
         for (name, value, service, resource, regional) in [
             ("role_arn", &self.role_arn, "iam", "role/", false),
             (
@@ -86,6 +90,16 @@ impl Settings {
                     arn.region, self.region
                 ));
             }
+            if regional {
+                accounts.push(arn.account);
+            }
+        }
+        if accounts.windows(2).any(|pair| pair[0] != pair[1]) {
+            return Err(
+                "settings `profile_arn` and `trust_anchor_arn` are in two AWS accounts; they \
+                 must be in one"
+                    .into(),
+            );
         }
         Ok(())
     }
