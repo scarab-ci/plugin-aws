@@ -1,0 +1,54 @@
+{
+  "plugin": "aws",
+  "image": "ghcr.io/scarab-ci/plugin-aws",
+  "capabilities": ["use_connection", "provide_step_credentials"],
+  "connections": [{ "name": "rolesanywhere", "auth_schemes": ["none"] }],
+  "extensions": [
+    {
+      "point": "step_credential",
+      "settings": {
+        "region": {
+          "pattern": "(af|ap|ca|eu|il|me|mx|sa|us|us-gov)-(central|north|south|east|west|northeast|northwest|southeast|southwest)-[0-9]{1,2}"
+        },
+        "role_arn": {
+          "pattern": "arn:aws(-us-gov)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,512}"
+        },
+        "profile_arn": {
+          "pattern": "arn:aws(-us-gov)?:rolesanywhere:[a-z0-9-]{1,63}:[0-9]{12}:profile/[a-f0-9]{8}(-[a-z0-9]{4}){3}-[a-z0-9]{12}"
+        },
+        "trust_anchor_arn": {
+          "pattern": "arn:aws(-us-gov)?:rolesanywhere:[a-z0-9-]{1,63}:[0-9]{12}:trust-anchor/[a-f0-9]{8}(-[a-z0-9]{4}){3}-[a-z0-9]{12}"
+        }
+      },
+      "exchange": {
+        "connection": "rolesanywhere",
+        "host": "rolesanywhere.{region}.amazonaws.com",
+        "requests": {
+          "create_session": {
+            "method": "POST",
+            "path": "/sessions",
+            "headers": {
+              "accept": { "constant": "*/*" },
+              "content-type": { "constant": "application/json" },
+              "x-amz-date": { "pattern": "[0-9]{8}T[0-9]{6}Z" },
+              "x-amz-x509": "issued_certificate",
+              "authorization": {
+                "pattern": "AWS4-X509-ECDSA-SHA256 Credential=[0-9]{1,49}/[0-9]{8}/[a-z0-9-]{1,63}/rolesanywhere/aws4_request, SignedHeaders=content-type;host;x-amz-date;x-amz-x509, Signature=[0-9a-f]{16,144}"
+              }
+            },
+            "body": {
+              "durationSeconds": { "constant": 900 },
+              "profileArn": { "setting": "profile_arn" },
+              "roleArn": { "setting": "role_arn" },
+              "trustAnchorArn": { "setting": "trust_anchor_arn" }
+            }
+          }
+        }
+      },
+      "env": {
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI": "credential_server_url",
+        "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": "credential_server_token_file"
+      }
+    }
+  ]
+}
