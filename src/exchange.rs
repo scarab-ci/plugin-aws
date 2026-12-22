@@ -96,8 +96,11 @@ pub async fn exchange(
             .await;
     }
     let answer = answer?;
+    if !answer.from_aws {
+        return Err(Refusal::from_broker("the CreateSession request", &answer));
+    }
     if answer.status != 201 {
-        return Err(Refusal::from_create_session(&answer));
+        return Err(Refusal::from_aws(&answer, settings));
     }
     let document = session::credential_document(&answer.body).map_err(Refusal::Aws)?;
     Ok(StepCredentialAnswer {

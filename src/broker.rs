@@ -30,7 +30,12 @@ const BROKER_TOKEN: HeaderName = HeaderName::from_static("x-scarab-broker-token"
 const EXCHANGE_TOKEN: HeaderName = HeaderName::from_static("x-scarab-exchange-token");
 const X_AMZ_DATE: HeaderName = HeaderName::from_static("x-amz-date");
 const X_AMZ_X509: HeaderName = HeaderName::from_static("x-amz-x509");
+/// AWS's name for an error. The broker passes it back because
+/// `manifest.json` declares it in `response_headers`.
 const X_AMZN_ERRORTYPE: HeaderName = HeaderName::from_static("x-amzn-errortype");
+/// The broker sets it on an answer it forwarded, whatever the status, and
+/// never on a refusal of its own.
+const CONNECTION_MARK: HeaderName = HeaderName::from_static("x-scarab-connection");
 
 /// The largest answer read: the broker passes on at most 64 KiB.
 const MAX_ANSWER_BYTES: usize = 64 * 1024;
@@ -55,16 +60,11 @@ pub struct Leaf {
 /// An answer the broker gave, its own or AWS's, read whole.
 pub struct Answer {
     pub status: u16,
-    content_type: String,
-    /// AWS's name for the error, when the header reached the plugin.
+    /// Whether AWS gave it, rather than the broker.
+    pub from_aws: bool,
+    /// AWS's name for the error, when it gave one.
     pub aws_error_type: Option<String>,
     pub body: Vec<u8>,
-}
-
-impl Answer {
-    pub fn is_plain_text(&self) -> bool {
-        self.content_type.starts_with("text/plain")
-    }
 }
 
 impl Broker {
@@ -173,9 +173,7 @@ async fn read(request: reqwest::RequestBuilder) -> Result<Answer, Refusal> {
             .map(str::to_string)
     };
     let status = resp.status().as_u16();
-    let content_type = header(CONTENT_TYPE)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let from_aws = resp.headers().contains_key(CONNECTION_MARK);
     let aws_error_type = header(X_AMZN_ERRORTYPE);
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(unreachable)? {
@@ -188,7 +186,7 @@ async fn read(request: reqwest::RequestBuilder) -> Result<Answer, Refusal> {
     }
     Ok(Answer {
         status,
-        content_type,
+        from_aws,
         aws_error_type,
         body,
     })
