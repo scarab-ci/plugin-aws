@@ -8,7 +8,7 @@
       "point": "step_credential",
       "settings": {
         "region": {
-          "pattern": "(af|ap|ca|eu|il|me|mx|sa|us|us-gov)-(central|north|south|east|west|northeast|northwest|southeast|southwest)-[0-9]{1,2}"
+          "pattern": "(af|ap|ca|eu|il|me|mx|sa|us|us-gov)-(central|north|south|east|west|northeast|northwest|southeast|southwest)-[1-9][0-9]?"
         },
         "role_arn": {
           "pattern": "arn:aws(-us-gov)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]{1,512}"
@@ -41,7 +41,8 @@
               "profileArn": { "setting": "profile_arn" },
               "roleArn": { "setting": "role_arn" },
               "trustAnchorArn": { "setting": "trust_anchor_arn" }
-            }
+            },
+            "response_headers": ["x-amzn-errortype"]
           }
         }
       },
