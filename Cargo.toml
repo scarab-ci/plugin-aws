@@ -1,0 +1,55 @@
+[package]
+name = "scarab-plugin-aws"
+edition = "2021"
+version = "0.1.0"
+license = "AGPL-3.0-only"
+
+# The AWS plugin (ADR-0090, git-bug b4f62b0): serves `certificate` cloud
+# identities with AWS IAM Roles Anywhere. For each Step credential core asks
+# for, it makes a P-256 key, has core sign a certificate for it, signs one
+# CreateSession request, sends it through the broker and returns the STS
+# credentials.
+#
+# Like the other plugins it names no `scarab-*` crate outside
+# `[dev-dependencies]`: everything it knows about Scarab is the broker's HTTP
+# contract.
+#
+# The one AWS request it sends is written here rather than with an AWS SDK:
+# the SDK sends the ARNs as query parameters and its own headers, and the
+# broker forwards only what manifest.json declares.
+
+[lib]
+name = "scarab_plugin_aws"
+path = "src/lib.rs"
+
+[[bin]]
+name = "scarab-plugin-aws"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "signal"] }
+axum = { version = "0.8" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1" }
+tracing = { version = "0.1" }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+base64 = "0.22"
+# The same crates, on the same crypto library, that core signs and reads
+# certificates with. `rcgen` makes the key, the CSR and the signature;
+# `x509-parser` reads the leaf's serial; `aws-lc-rs` hashes (reqwest's TLS
+# already links it).
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "aws_lc_rs", "zeroize"] }
+x509-parser = { version = "0.18.1", default-features = false }
+aws-lc-rs = { version = "1.17", default-features = false, features = ["aws-lc-sys"] }
+time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
+zeroize = { version = "1", default-features = false }
+
+[dev-dependencies]
+# For the manifest test and a fake broker that applies core's own exchange
+# rules. Test-only: not linked into the plugin binary.
+#
+# BEFORE THE FIRST RELEASE: change the tag to the first Scarab release that
+# has `exchange.host` (git-bug b4f62b0). v0.25.0 is older and cannot read
+# manifest.json. README, "Develop", has the local override until then.
+scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", tag = "v0.25.0" }
