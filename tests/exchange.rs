@@ -6,11 +6,11 @@
 //! request with core's own rule matcher and this repository's manifest. AWS
 //! checks the signature over the bytes that arrived.
 //!
-//! Needs a `scarab-plugin` that knows `exchange.host` and
-//! `response_headers`: README, "Before the first release".
+//! Needs a `scarab-plugin` that knows `exchange.host`, `response_headers` and
+//! `error_type_header`: README, "Before the first release".
 //!
 //! Every exchange here also checks that nothing secret is in the log or in
-//! the refusal ([`Fake::assert_no_secret_in`]), and that core can show the
+//! the refusal ([`Fake::assert_no_secret_in`]), and that core can log the
 //! refusal ([`support::Answer::refusal`]).
 
 mod support;
@@ -350,7 +350,8 @@ impl Fake {
     }
 
     /// AWS's answer with the headers core's broker passes on: its content
-    /// type, those the rule declares, and the broker's mark.
+    /// type, the one the rule declares for the error type, and the broker's
+    /// mark.
     fn aws_answer(&self, status: u16, error_type: Option<&str>, body: String) -> Response {
         let mut response =
             (StatusCode::from_u16(status).unwrap(), Bytes::from(body)).into_response();
@@ -358,11 +359,9 @@ impl Fake {
         headers.insert("content-type", "application/json".parse().unwrap());
         headers.insert("x-scarab-connection", "default".parse().unwrap());
         let rule = &self.registration.exchange.requests["create_session"];
-        for name in &rule.response_headers {
-            if let ("x-amzn-errortype", Some(value)) = (name.as_str(), error_type) {
-                let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
-                headers.insert(name, value.parse().unwrap());
-            }
+        if let (Some(name), Some(value)) = (&rule.error_type_header, error_type) {
+            let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
+            headers.insert(name, value.parse().unwrap());
         }
         response
     }

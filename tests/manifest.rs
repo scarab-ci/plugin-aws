@@ -1,7 +1,7 @@
 //! `manifest.json`, as core reads it.
 //!
-//! Needs a `scarab-plugin` that knows `exchange.host` and
-//! `response_headers`: README, "Before the first release".
+//! Needs a `scarab-plugin` that knows `exchange.host`, `response_headers` and
+//! `error_type_header`: README, "Before the first release".
 
 mod support;
 
@@ -141,4 +141,11 @@ fn the_exchange_rule_is_the_request_the_plugin_sends() {
         rule.body["durationSeconds"],
         ValueBinding::Constant(session::DURATION_SECONDS.into())
     );
+
+    // The one header the plugin reads the error type from is the one the
+    // Run page has it from.
+    let error_type = broker::X_AMZN_ERRORTYPE;
+    let error_type = error_type.as_str();
+    assert_eq!(rule.response_headers, [error_type]);
+    assert_eq!(rule.error_type_header.as_deref(), Some(error_type));
 }
