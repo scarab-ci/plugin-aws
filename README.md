@@ -178,16 +178,21 @@ and the four setting patterns of `manifest.json`. Change them together.
 ## When it fails
 
 The plugin's log has one line per refusal, with the identity and the reason.
-Scarab today reports only the plugin's status code on the Run page.
+Scarab's server log has the reason too.
 
 | Reason | Look at |
 |---|---|
 | ``setting `trust_anchor_arn` is in region ...`` | the three region-bound settings have to name one region |
-| `AWS refused CreateSession with 403 ...` | the trust policy's CN, OU and `aws:SourceArn`; that the profile lists the role; that the trust anchor and the profile are enabled; that the trust anchor holds the current CA |
-| `AWS refused CreateSession with 400 ...` | the ARNs, or throttling: AWS allows 10 `CreateSession` calls a second per account and region by default |
+| `AccessDeniedException: ...` | the trust policy's CN, OU and `aws:SourceArn`; that the profile lists the role; that the trust anchor and the profile are enabled; that the trust anchor holds the current CA |
+| `ResourceNotFoundException: ...` | that the trust anchor and the profile exist in the identity's `region` |
+| `ValidationException: ...` | the ARNs |
+| `ThrottlingException: ...` | AWS allows 10 `CreateSession` calls a second per account and region by default |
+| `HTTP <status> from AWS, with no error type: ...` | AWS answered and named no error |
 | `the broker refused ...` | the text is Scarab's own |
 
-An AWS message is left out when it could hold part of the signed request.
+The reason starts with AWS's error type. ARNs in AWS's message are replaced with
+the name of the setting that holds them, and the message is left out when it
+could hold part of the signed request.
 CloudTrail has a `CreateSession` event with AWS's side.
 
 The plugin sends a request once more when the first attempt failed within 4
@@ -207,7 +212,7 @@ The tests need no AWS account and make no network calls.
 
 The `scarab-plugin` dev-dependency (the manifest types) is pinned to a Scarab
 release tag. The tag there now, `v0.25.0`, is older than `exchange.host` and
-cannot read `manifest.json`. To check against a local Scarab checkout, put this
+`response_headers` and cannot read `manifest.json`. To check against a local Scarab checkout, put this
 in `.cargo/config.toml`, which git ignores:
 
 ```toml
@@ -220,8 +225,8 @@ The patch rewrites `Cargo.lock`. Do not commit that change:
 
 ### Before the first release
 
-1. Release Scarab with `exchange.host`. Set the `scarab-plugin` tag in
-   `Cargo.toml` to that release and update `Cargo.lock`.
+1. Release Scarab with `exchange.host` and `response_headers`. Set the
+   `scarab-plugin` tag in `Cargo.toml` to that release and update `Cargo.lock`.
 2. Add the tests that need it: the manifest is one Scarab admits, and the
    request the plugin sends is one Scarab's exchange rules admit.
 3. Run one Step with `aws sts get-caller-identity` against a real account, and

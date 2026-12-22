@@ -50,6 +50,7 @@ zeroize = { version = "1", default-features = false }
 # rules. Test-only: not linked into the plugin binary.
 #
 # BEFORE THE FIRST RELEASE: change the tag to the first Scarab release that
-# has `exchange.host` (git-bug b4f62b0). v0.25.0 is older and cannot read
-# manifest.json. README, "Develop", has the local override until then.
+# has `exchange.host` and `response_headers` (git-bug b4f62b0). v0.25.0 is
+# older and cannot read manifest.json. README, "Develop", has the local
+# override until then.
 scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", tag = "v0.25.0" }
