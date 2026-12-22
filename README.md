@@ -326,11 +326,17 @@ The trust policy of the role in each account:
     {
       "Effect": "Allow",
       "Principal": { "AWS": "arn:aws:iam::123456789012:role/scarab-tofu-plan" },
-      "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"]
+      "Action": ["sts:AssumeRole", "sts:SetSourceIdentity"],
+      "Condition": {
+        "StringEquals": { "sts:SourceIdentity": "<cloud identity id>" }
+      }
     }
   ]
 }
 ```
+
+The condition admits only a session that started with this identity, so anyone
+else who can use the hub role cannot go on from it to this account.
 
 The hub role itself is set up as in "Set up AWS": its trust policy names the
 identity's id, and the profile lists it. CloudTrail in each account shows the
@@ -390,6 +396,10 @@ all with one name:
 
 An org admin chooses `ecr-push` for `registry` once, on the library's page. No
 Pipeline names it, and each push gets its own Project's role.
+
+The name resolves to the most specific scope that defines it. An `ecr-push` at
+Org scope is what every Project without its own gets, so define none there
+unless its role may push for every Project.
 
 ## Check the trust policy
 
@@ -503,6 +513,9 @@ Do these in a sandbox AWS account, then correct this README and
 - Run the role chain of "One hub role for a plan", once with
   `sts:SetSourceIdentity` and once without it in the second role's trust policy.
   Look up whether AWS asks for `sts:TagSession` there too.
+- Run it again with another id in the second role's `sts:SourceIdentity`
+  condition, and expect AWS to refuse it. AWS's docs say that the key is in the
+  request of a chained role. We have not seen it.
 - Confirm the error type AWS gives for each refusal, and for a wrong
   `profile_arn` and a wrong `trust_anchor_arn`. AWS's page for `CreateSession`
   lists none, so the names in "When it fails" and in `src/refusal.rs` come from
