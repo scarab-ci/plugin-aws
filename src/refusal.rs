@@ -1,6 +1,7 @@
 //! Why there is no credential, in words that are safe to log and to answer
-//! core with. Core keeps at most 300 characters of them, inside its own
-//! sentence that the plugin gave no credential.
+//! core with. Core writes at most 300 characters of them to its server's
+//! log. They are not on the Run page: that has the status and the error type
+//! core itself saw in AWS's answer.
 //!
 //! What AWS or the broker wrote is quoted only when it passes [`quotable`].
 //! An ARN in AWS's message is replaced with the name of the setting that

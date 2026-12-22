@@ -3,8 +3,8 @@
 //! AWS's answer to a signature it does not accept can hold the canonical
 //! request, certificate included. So a text from AWS or the broker is quoted
 //! only when it holds nothing that could be a certificate, a signature, a
-//! hash or a token. Core has the same rule and drops the plugin's whole
-//! reason (`crates/scarab-server/src/exec/step_credential.rs` there).
+//! hash or a token. Core has the same rule and leaves the plugin's
+//! whole reason out of its log (`crates/scarab-server/src/exec/step_credential.rs` there).
 
 /// The longest text quoted from an answer, in characters: it leaves room
 /// for the error type and what to check in the 300 core keeps.

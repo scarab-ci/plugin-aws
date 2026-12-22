@@ -31,8 +31,9 @@ const EXCHANGE_TOKEN: HeaderName = HeaderName::from_static("x-scarab-exchange-to
 const X_AMZ_DATE: HeaderName = HeaderName::from_static("x-amz-date");
 const X_AMZ_X509: HeaderName = HeaderName::from_static("x-amz-x509");
 /// AWS's name for an error. The broker passes it back because
-/// `manifest.json` declares it in `response_headers`.
-const X_AMZN_ERRORTYPE: HeaderName = HeaderName::from_static("x-amzn-errortype");
+/// `manifest.json` declares it in `response_headers`, and core shows it on
+/// the Run page because it is the `error_type_header`.
+pub const X_AMZN_ERRORTYPE: HeaderName = HeaderName::from_static("x-amzn-errortype");
 /// The broker sets it on an answer it forwarded, whatever the status, and
 /// never on a refusal of its own.
 const CONNECTION_MARK: HeaderName = HeaderName::from_static("x-scarab-connection");

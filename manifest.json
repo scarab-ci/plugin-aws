@@ -42,7 +42,8 @@
               "roleArn": { "setting": "role_arn" },
               "trustAnchorArn": { "setting": "trust_anchor_arn" }
             },
-            "response_headers": ["x-amzn-errortype"]
+            "response_headers": ["x-amzn-errortype"],
+            "error_type_header": "x-amzn-errortype"
           }
         }
       },

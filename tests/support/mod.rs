@@ -68,14 +68,14 @@ impl Plugin {
 }
 
 impl Answer {
-    /// The reason in a refusal with `status`. Core has to be able to show
-    /// every one, so that is checked here, for each refusal of each test.
+    /// The reason in a refusal with `status`. Core has to be able to log
+    /// every one whole, so that is checked here, for each refusal of each test.
     pub fn refusal(&self, status: u16) -> String {
         let text = self.body["error"].as_str().unwrap_or_else(|| {
             panic!("status {} and no `error`", self.status);
         });
         assert_eq!(self.status, status, "{text}");
-        assert_core_can_show(text);
+        assert_core_can_log(text);
         text.to_string()
     }
 }
@@ -84,7 +84,7 @@ impl Answer {
 /// private to its server (`PluginWords` in
 /// `crates/scarab-server/src/exec/step_credential.rs`), so it is stated here
 /// again. No account number either, which is this plugin's own rule.
-pub fn assert_core_can_show(text: &str) {
+pub fn assert_core_can_log(text: &str) {
     assert!(text.chars().count() <= 300, "over 300 characters: {text}");
     assert!(!text.contains(ACCOUNT), "names the account: {text}");
     let (mut narrow, mut wide) = (String::new(), String::new());
