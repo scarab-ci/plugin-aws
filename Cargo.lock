@@ -1569,8 +1569,8 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "scarab-engine"
-version = "0.25.0"
-source = "git+https://github.com/thulasi-ram/scarab-ci?rev=08ab01820525b6f693b49ee4dcd27fb4b25e8c64#08ab01820525b6f693b49ee4dcd27fb4b25e8c64"
+version = "0.26.0"
+source = "git+https://github.com/thulasi-ram/scarab-ci?tag=v0.26.0#e5bf71229ba7b96bf3a9227d16e001d110efcccf"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1584,8 +1584,8 @@ dependencies = [
 
 [[package]]
 name = "scarab-forge"
-version = "0.25.0"
-source = "git+https://github.com/thulasi-ram/scarab-ci?rev=08ab01820525b6f693b49ee4dcd27fb4b25e8c64#08ab01820525b6f693b49ee4dcd27fb4b25e8c64"
+version = "0.26.0"
+source = "git+https://github.com/thulasi-ram/scarab-ci?tag=v0.26.0#e5bf71229ba7b96bf3a9227d16e001d110efcccf"
 dependencies = [
  "async-trait",
  "serde",
@@ -1595,8 +1595,8 @@ dependencies = [
 
 [[package]]
 name = "scarab-identity"
-version = "0.25.0"
-source = "git+https://github.com/thulasi-ram/scarab-ci?rev=08ab01820525b6f693b49ee4dcd27fb4b25e8c64#08ab01820525b6f693b49ee4dcd27fb4b25e8c64"
+version = "0.26.0"
+source = "git+https://github.com/thulasi-ram/scarab-ci?tag=v0.26.0#e5bf71229ba7b96bf3a9227d16e001d110efcccf"
 dependencies = [
  "async-trait",
  "serde",
@@ -1607,8 +1607,8 @@ dependencies = [
 
 [[package]]
 name = "scarab-pipeline"
-version = "0.25.0"
-source = "git+https://github.com/thulasi-ram/scarab-ci?rev=08ab01820525b6f693b49ee4dcd27fb4b25e8c64#08ab01820525b6f693b49ee4dcd27fb4b25e8c64"
+version = "0.26.0"
+source = "git+https://github.com/thulasi-ram/scarab-ci?tag=v0.26.0#e5bf71229ba7b96bf3a9227d16e001d110efcccf"
 dependencies = [
  "cel",
  "chrono",
@@ -1622,8 +1622,8 @@ dependencies = [
 
 [[package]]
 name = "scarab-plugin"
-version = "0.25.0"
-source = "git+https://github.com/thulasi-ram/scarab-ci?rev=08ab01820525b6f693b49ee4dcd27fb4b25e8c64#08ab01820525b6f693b49ee4dcd27fb4b25e8c64"
+version = "0.26.0"
+source = "git+https://github.com/thulasi-ram/scarab-ci?tag=v0.26.0#e5bf71229ba7b96bf3a9227d16e001d110efcccf"
 dependencies = [
  "async-trait",
  "regex",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "scarab-plugin-aws"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -1656,8 +1656,8 @@ dependencies = [
 
 [[package]]
 name = "scarab-project"
-version = "0.25.0"
-source = "git+https://github.com/thulasi-ram/scarab-ci?rev=08ab01820525b6f693b49ee4dcd27fb4b25e8c64#08ab01820525b6f693b49ee4dcd27fb4b25e8c64"
+version = "0.26.0"
+source = "git+https://github.com/thulasi-ram/scarab-ci?tag=v0.26.0#e5bf71229ba7b96bf3a9227d16e001d110efcccf"
 dependencies = [
  "async-trait",
  "scarab-engine",
@@ -1669,8 +1669,8 @@ dependencies = [
 
 [[package]]
 name = "scarab-yaml"
-version = "0.25.0"
-source = "git+https://github.com/thulasi-ram/scarab-ci?rev=08ab01820525b6f693b49ee4dcd27fb4b25e8c64#08ab01820525b6f693b49ee4dcd27fb4b25e8c64"
+version = "0.26.0"
+source = "git+https://github.com/thulasi-ram/scarab-ci?tag=v0.26.0#e5bf71229ba7b96bf3a9227d16e001d110efcccf"
 dependencies = [
  "serde",
  "serde-saphyr",
