@@ -48,7 +48,4 @@ zeroize = { version = "1", default-features = false }
 [dev-dependencies]
 # For the manifest test and a fake broker that applies core's own exchange
 # rules. Test-only: not linked into the plugin binary.
-#
-# This tag is too old for manifest.json. README, "Before the first release",
-# step 1, says what to pin instead and when.
-scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", tag = "v0.25.0" }
+scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", rev = "08ab01820525b6f693b49ee4dcd27fb4b25e8c64" }

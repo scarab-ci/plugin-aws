@@ -308,7 +308,7 @@ The tests need no AWS account and make no network calls.
 `tests/signing_vectors.rs` says where its values come from.
 
 The `scarab-plugin` dev-dependency (the manifest types and the exchange rules)
-is pinned to a Scarab release tag. To check against a local Scarab checkout,
+is pinned to a Scarab commit. To check against a local Scarab checkout,
 put this in `.cargo/config.toml`, which git ignores:
 
 ```toml
@@ -321,19 +321,10 @@ The patch rewrites `Cargo.lock`. Do not commit that change:
 
 ### Before the first release
 
-1. **Pin a Scarab that can read the manifest.** `scarab-plugin` is at `v0.25.0`,
-   which has no `exchange.host`, `response_headers` or `error_type_header`, so
-   `tests/manifest.rs` and `tests/exchange.rs` do not compile against it. Once the Scarab change
-   is on its `main`, and before the first push to `main` here, set the
-   dependency in `Cargo.toml` to
-
-   ```toml
-   scarab-plugin = { git = "https://github.com/thulasi-ram/scarab-ci", rev = "<merge commit>" }
-   ```
-
-   and run `cargo update -p scarab-plugin`. Change `rev` to the `tag` of the
-   Scarab release that has it. Until then CI cannot be green here, and an
-   image must not be published.
+1. **Pin the Scarab release.** `scarab-plugin` is pinned to a commit, because no
+   release has `exchange.host`, `response_headers` and `error_type_header` yet.
+   Change `rev` in `Cargo.toml` to the `tag` of the release that has them, and
+   run `cargo update -p scarab-plugin`.
 2. In the repository's settings: turn on private vulnerability reporting
    (`SECURITY.md` points to it), and add a ruleset that lets only maintainers
    create `v*` tags, since a tag publishes a version.
