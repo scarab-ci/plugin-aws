@@ -545,7 +545,6 @@ The patch rewrites `Cargo.lock`. Do not commit that change:
 Do these in a sandbox AWS account, then correct this README and
 `src/refusal.rs`, and release a new version:
 
-- Run the three checks of "Check the trust policy".
 - Run the role chain of "One hub role for a plan", once with
   `sts:SetSourceIdentity` and once without it in the second role's trust policy.
   Look up whether AWS asks for `sts:TagSession` there too.
@@ -556,9 +555,6 @@ Do these in a sandbox AWS account, then correct this README and
   many calls. AWS's page for `CreateSession` lists none, so
   `ValidationException` and `ThrottlingException` in "When it fails" and in
   `src/refusal.rs` come from its other calls.
-- Check that each name arrives in the `x-amzn-errortype` header: it is on the
-  Run page then. If AWS sends it in the body only, the page has the status
-  alone, and the plugin's log still has the name.
 
 ### Release
 
