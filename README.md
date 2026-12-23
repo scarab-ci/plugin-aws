@@ -5,10 +5,11 @@ that asks for a cloud identity gets a 15-minute AWS credential for one IAM
 role. It uses [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html),
 so no AWS key is stored in Scarab, and AWS never calls your server.
 
-Status: the plugin has not been tried against AWS yet. Its tests run against a
-stand-in for the broker and AWS's published signing examples. Do not give it a
-role that can change something until the checks in "Not checked yet", below, are
-done.
+Status: tried on one live install against AWS, in December 2026. The identity
+that a role names got the role, and still had it after 1000 seconds in a Step.
+AWS refused another identity of the same Environment, a Run with no Environment,
+a missing profile and a missing trust anchor. Read "Not checked yet", below,
+before you give the plugin a role that can change something.
 
 It needs Scarab 0.26.0 or later on every server of the install.
 
