@@ -5,10 +5,11 @@ that asks for a cloud identity gets a 15-minute AWS credential for one IAM
 role. It uses [IAM Roles Anywhere](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/introduction.html),
 so no AWS key is stored in Scarab, and AWS never calls your server.
 
-Status: the plugin has not been tried against AWS yet. Its tests run against a
-stand-in for the broker and AWS's published signing examples. Do not give it a
-role that can change something until the checks in "Not checked yet", below, are
-done.
+Status: tried on one live install against AWS, in December 2026. The identity
+that a role names got the role, and still had it after 1000 seconds in a Step.
+AWS refused another identity of the same Environment, a Run with no Environment,
+a missing profile and a missing trust anchor. Read "Not checked yet", below,
+before you give the plugin a role that can change something.
 
 It needs Scarab 0.26.0 or later on every server of the install.
 
@@ -45,8 +46,9 @@ aws rolesanywhere create-trust-anchor --region us-east-1 \
   --name scarab --enabled --source file://source.json
 ```
 
-**2. Role.** Its trust policy says which identity may take it, and in which
-Environment. Save it as `trust-policy.json`:
+**2. Role.** Its trust policy says which identity may take it. This one is for an
+identity whose scope names an Environment, as in "Install". Save it as
+`trust-policy.json`:
 
 ```json
 {
@@ -61,8 +63,7 @@ Environment. Save it as `trust-policy.json`:
           "aws:SourceArn": "arn:aws:rolesanywhere:us-east-1:123456789012:trust-anchor/<id>"
         },
         "StringEquals": {
-          "aws:PrincipalTag/x509Subject/CN": "<cloud identity id>",
-          "aws:PrincipalTag/x509Subject/OU": "<Environment id>"
+          "aws:PrincipalTag/x509Subject/CN": "<cloud identity id>"
         }
       }
     }
@@ -79,20 +80,43 @@ The new role may do nothing yet. Attach the permissions the Step needs, with
 `aws iam attach-role-policy` or `put-role-policy`; `aws sts
 get-caller-identity` needs none.
 
-Keep all three conditions:
+Which conditions the role needs depends on the identity's scope:
+
+| The identity's scope | The trust policy pins |
+|---|---|
+| Environment, or Environment and Project | `aws:SourceArn` and the CN. The OU is an optional second lock |
+| Org or Project | `aws:SourceArn`, the CN **and** the OU. All are required |
+
+An identity whose scope names an Environment is given only in Runs that
+Environment admits, so the CN is enough. Pinning the OU too still refuses the
+credential after a fault in Scarab or a restored database gives it out elsewhere.
+
+An identity at Org or Project scope is also given in Runs with no Environment.
+Without the OU, anyone who can push a branch can take the role. Its
+`StringEquals` is:
+
+```json
+"StringEquals": {
+  "aws:PrincipalTag/x509Subject/CN": "<cloud identity id>",
+  "aws:PrincipalTag/x509Subject/OU": "<Environment id>"
+}
+```
+
+AWS cannot see the scope. Check it on the identity's page before you leave the
+OU out.
 
 | Condition | Without it |
 |---|---|
 | `aws:SourceArn` | a certificate from any other trust anchor in the account can take the role |
 | `x509Subject/CN` | every certificate identity of the Scarab server can take the role, those of other Orgs included |
-| `x509Subject/OU` | a Run with no Environment, on any branch, can take a role meant for an Environment |
+| `x509Subject/OU`, at Org or Project scope | a Run with no Environment, on any branch, can take a role meant for an Environment |
 
 A Scarab server has one CA for all its Orgs. The CN condition is what keeps
 another Org on the same server out.
 
-**Pin the OU to an Environment** for any role that can change something. The
-Environment's approvals and its rules on refs then stand between a push and
-the role.
+For any role that can change something, **use an identity at an Environment's
+scope**, or pin the OU to an Environment. The Environment's approvals and its
+rules on refs then stand between a push and the role.
 
 The OU `none` admits every Run that has no Environment and builds the
 repository's own code: any branch, in every Project the identity's scope
@@ -178,7 +202,8 @@ NetworkPolicy.
    `region` is where the trust anchor and the profile are. It is not where the
    Step has to work.
 4. **Put the identity's id in the role's trust policy**, as the CN, in place of
-   the placeholder, and the Environment's id as the OU:
+   the placeholder. For an identity at Org or Project scope, put the
+   Environment's id as the OU too:
 
    ```sh
    aws iam update-assume-role-policy --role-name deploy \
@@ -338,8 +363,10 @@ The trust policy of the role in each account:
 The condition admits only a session that started with this identity, so anyone
 else who can use the hub role cannot go on from it to this account.
 
-The hub role itself is set up as in "Set up AWS": its trust policy names the
-identity's id, and the profile lists it. CloudTrail in each account shows the
+The hub role itself is set up as in "Set up AWS", and the profile lists it. Its
+trust policy names the identity's id. The Step above names no Environment, so
+`tofu-plan` is at Org or Project scope: pin the OU too, as `none`, and keep the
+role read-only. CloudTrail in each account shows the
 identity's id as the source identity.
 
 - Any Step with the identity can read every account the hub role reaches. In the
@@ -358,10 +385,10 @@ We have not run a role chain against AWS.
 An apply changes an account, so do not use a hub role for it. Make one role in
 each account, and one identity for it, defined at that account's Environment:
 
-| Environment | Cloud identity | Role | OU in the role's trust policy |
+| Environment | Cloud identity | Role | CN in the role's trust policy |
 |---|---|---|---|
-| `staging` | `tofu-apply` | `arn:aws:iam::111122223333:role/tofu-apply` | the id of `staging` |
-| `production` | `tofu-apply` | `arn:aws:iam::444455556666:role/tofu-apply` | the id of `production` |
+| `staging` | `tofu-apply` | `arn:aws:iam::111122223333:role/tofu-apply` | the id of staging's `tofu-apply` |
+| `production` | `tofu-apply` | `arn:aws:iam::444455556666:role/tofu-apply` | the id of production's `tofu-apply` |
 
 ```yaml
 environment: production
@@ -377,7 +404,8 @@ steps:
 Both identities have the same name, and each Run gets the one of its
 Environment. The production role then needs production's approval and allowed
 refs, and a staging Run cannot take it: Scarab gives it the other identity, and
-AWS refuses its certificate, whose OU is another id.
+AWS refuses its certificate, whose CN is another id. You can pin the
+Environment's id as the OU too, as a second lock.
 
 A trust anchor and a profile belong to one account, and AWS's docs describe them
 giving out roles of that account. So set up both in each account, every trust
@@ -395,7 +423,9 @@ all with one name:
 | `api` | `ecr-push` | `repository/api` |
 
 An org admin chooses `ecr-push` for `registry` once, on the library's page. No
-Pipeline names it, and each push gets its own Project's role.
+Pipeline names it, and each push gets its own Project's role. These identities
+are at Project scope, so each role pins the CN and the OU: the id of the
+Environment that the push runs in.
 
 The name resolves to the most specific scope that defines it. An `ecr-push` at
 Org scope is what every Project without its own gets, so define none there
@@ -403,21 +433,21 @@ unless its role may push for every Project.
 
 ## Check the trust policy
 
-A trust policy with a condition left out still works, for more Runs than you
-meant, and nothing reports it. So check once that AWS refuses what it should.
-Run `aws sts get-caller-identity` in a Step, as above, three times:
+A trust policy that lacks a condition it needs still works, for more Runs than
+you meant, and nothing reports it. So check once that AWS refuses what it should.
+Run `aws sts get-caller-identity` in a Step, as above:
 
 | Run | Identity | Expect |
 |---|---|---|
 | in the Environment | the one the role names | the role's ARN |
 | in the Environment | a second one, created with the same settings and another name | `AccessDeniedException`: its id is another CN |
-| in no Environment | one at Org or Project scope whose id is in the CN of the trust policy | `AccessDeniedException`: its OU is `none` |
+| in no Environment, for an identity at Org or Project scope | the one the role names | `AccessDeniedException`: its OU is `none`, and the role pins an Environment's id |
 
 - A second identity is how another Org or Project looks to AWS. Delete it
   afterwards.
-- For an identity that is defined at an Environment, as in "Install", Scarab
-  does the third check itself: a Run with no Environment that asks for it is
-  not created.
+- There is no third check for an identity that is defined at an Environment, as
+  in "Install": Scarab does not create a Run with no Environment that asks for
+  it. Nor for a role that pins the OU `none`, which is meant for such Runs.
 - An identity at Org or Project scope can also be used in your other
   Environments. Run the third check in one of them too.
 
@@ -464,13 +494,19 @@ Run reads it.
 |---|---|
 | ``setting `trust_anchor_arn` is in region ...`` | the three region-bound settings have to name one region |
 | ``settings `profile_arn` and `trust_anchor_arn` are in two AWS accounts`` | both ARNs |
-| `AccessDeniedException: ...` | the trust policy's CN, OU and `aws:SourceArn`; that the profile lists the role; that the trust anchor and the profile are enabled; that the trust anchor holds the current CA |
-| `ResourceNotFoundException: ...` | that the trust anchor and the profile exist in the identity's `region` |
+| `AccessDeniedException: Invalid or empty profile provided. ...` | that the profile of `profile_arn` exists |
+| `AccessDeniedException: Specified Trust Anchor wasn't found. ...` | that the trust anchor of `trust_anchor_arn` exists |
+| `AccessDeniedException: Unable to assume role for role_arn. ...` | the role's trust policy: `aws:SourceArn`, the CN, and the OU if it pins one |
+| `AccessDeniedException: ...` with another text | that the profile lists the role; that the trust anchor and the profile are enabled; that the trust anchor holds the current CA |
 | `ValidationException: ...` | the ARNs |
 | `ThrottlingException: ...` | AWS allows 10 `CreateSession` calls a second per account and region by default |
 | `HTTP <status> from AWS, with no error type: ...` | AWS answered and named no error; the Run page has the status alone |
 | `the broker gave no answer within 10s ...` | the server's network path to `rolesanywhere.<region>.amazonaws.com` |
 | `the broker refused ...` | the text is Scarab's own |
+
+A profile or a trust anchor that does not exist is a 403
+`AccessDeniedException`, the same as a refused trust policy. The Run page shows
+the same line for all three: only the logs have the text that tells them apart.
 
 A reason that comes from AWS starts with AWS's error type. ARNs in AWS's message are replaced with
 the name of the setting that holds them, and the message is left out when it
@@ -509,20 +545,16 @@ The patch rewrites `Cargo.lock`. Do not commit that change:
 Do these in a sandbox AWS account, then correct this README and
 `src/refusal.rs`, and release a new version:
 
-- Run the three checks of "Check the trust policy".
 - Run the role chain of "One hub role for a plan", once with
   `sts:SetSourceIdentity` and once without it in the second role's trust policy.
   Look up whether AWS asks for `sts:TagSession` there too.
 - Run it again with another id in the second role's `sts:SourceIdentity`
   condition, and expect AWS to refuse it. AWS's docs say that the key is in the
   request of a chained role. We have not seen it.
-- Confirm the error type AWS gives for each refusal, and for a wrong
-  `profile_arn` and a wrong `trust_anchor_arn`. AWS's page for `CreateSession`
-  lists none, so the names in "When it fails" and in `src/refusal.rs` come from
-  its other calls.
-- Check that each name arrives in the `x-amzn-errortype` header: it is on the
-  Run page then. If AWS sends it in the body only, the page has the status
-  alone, and the plugin's log still has the name.
+- Confirm the error types AWS gives for a request it cannot read and for too
+  many calls. AWS's page for `CreateSession` lists none, so
+  `ValidationException` and `ThrottlingException` in "When it fails" and in
+  `src/refusal.rs` come from its other calls.
 
 ### Release
 
