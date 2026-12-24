@@ -868,43 +868,54 @@ async fn a_refusal_starts_with_awss_error_type() {
 /// The first three messages are the ones AWS gave on a live install.
 ///
 /// Kills: the three causes of one error type given as one, or as each other;
-/// a message this plugin does not know given a reason; AWS's message in what
+/// a reason read from another error type's message; a message this plugin does not know given a reason; AWS's message in what
 /// core gets, or lost from the log.
 #[tokio::test]
 async fn awss_message_picks_the_reason_and_stays_in_the_log() {
-    for (message, reason, check) in [
+    const DENIED: &str = "AccessDeniedException";
+    for (error_type, message, reason, check) in [
         (
+            DENIED,
             "Unable to assume role for role_arn",
             Some("role_refused"),
             "Check that role_arn exists",
         ),
         (
+            DENIED,
             "Invalid or empty profile provided.",
             Some("profile_not_found"),
             "Check that profile_arn exists",
         ),
         (
+            DENIED,
             "Specified Trust Anchor wasn't found.",
             Some("ca_registration_not_found"),
             "Check that trust_anchor_arn exists",
         ),
         (
+            DENIED,
             "Untrusted certificate",
             None,
             "Check that profile_arn and trust_anchor_arn exist",
+        ),
+        (
+            "ValidationException",
+            "Invalid or empty profile provided",
+            None,
+            "Check role_arn, profile_arn, trust_anchor_arn and region",
         ),
     ] {
         let stack = Stack::start(REQUEST_TIMEOUT).await;
         let reply = Reply::Aws {
             status: 403,
-            error_type: Some("AccessDeniedException"),
+            error_type: Some(error_type),
             body: json!({ "message": message }).to_string(),
         };
         let answer = stack.exchange(SignReply::Leaf, vec![reply]).await;
         assert_eq!(answer.body["reason"].as_str(), reason, "{message}");
         let refusal = answer.refusal(502);
         assert!(
-            refusal.starts_with(&format!("AccessDeniedException: {check}")),
+            refusal.starts_with(&format!("{error_type}: {check}")),
             "{message}: {refusal}"
         );
         assert!(!refusal.contains(message), "{refusal}");

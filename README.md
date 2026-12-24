@@ -452,9 +452,8 @@ Run `aws sts get-caller-identity` in a Step, as above:
   Environments. Run the third check in one of them too.
 
 A refused Step does not start. The Run page says
-`the cloud answered 403 (AccessDeniedException)`. A Scarab later than 0.28 adds
-that the cloud did not let the identity take its role. "When it fails", below,
-says where the longer reason is.
+`the cloud answered 403 (AccessDeniedException)`. "When it fails", below,
+says what else the page can say, and where the longer reason is.
 
 ## Regions
 
@@ -483,8 +482,8 @@ says how far the exchange came. Scarab's docs list
 [what it can say](https://thulasi-ram.github.io/scarab-ci/usage/cloud-identities/#when-an-exchange-gives-no-credential).
 AWS answers 403 `AccessDeniedException` for a role it does not let the identity
 take, a missing profile and a missing trust anchor. The plugin tells them apart
-by AWS's message and sends Scarab one of three fixed reasons. A Scarab later
-than 0.28 then adds its own sentence for that reason to the page; an older one
+by AWS's message and sends Scarab one of three fixed reasons. Scarab
+0.29.0 or later adds its own sentence for that reason to the page; an older one
 shows the same line for all three. The plugin's own words and AWS's message are
 never on the page, since everyone who can view the Run reads it.
 

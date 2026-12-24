@@ -58,8 +58,8 @@ pub enum Reason {
 }
 
 impl Reason {
-    /// The reason in AWS's `message`. AWS answers `AccessDeniedException` for
-    /// all three, and only its message tells them apart. `None` for any other
+    /// The reason in the `message` of an `AccessDeniedException`. AWS gives
+    /// that type for all three, and only its message tells them apart. `None` for any other
     /// message, and for one AWS has reworded.
     fn of(message: &str) -> Option<Self> {
         let message = message.to_lowercase();
@@ -145,7 +145,10 @@ impl Refusal {
             None => format!("HTTP {} from AWS, with no error type: ", answer.status),
         };
         let message = field(&["message", "Message"]).map(one_line);
-        let reason = message.as_deref().and_then(Reason::of);
+        let reason = message
+            .as_deref()
+            .filter(|_| named == Some("AccessDeniedException"))
+            .and_then(Reason::of);
         text.push_str(match (reason, named) {
             (Some(reason), _) => reason.check(),
             (None, Some("AccessDeniedException")) => {
