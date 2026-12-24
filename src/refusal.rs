@@ -1,12 +1,15 @@
 //! Why there is no credential, in words that are safe to log and to answer
 //! core with. Core writes at most 300 characters of them to its server's
 //! log. They are not on the Run page: that has the status and the error type
-//! core itself saw in AWS's answer.
+//! core itself saw in AWS's answer, and core's own sentence for the
+//! [`Reason`], when this plugin can tell one from AWS's message.
 //!
-//! What AWS or the broker wrote is quoted only when it passes [`quotable`].
-//! An ARN in AWS's message is replaced with the name of the setting that
-//! holds it: core would take the id in it for a secret and drop the reason.
+//! AWS's message itself goes to this plugin's log only. What AWS or the
+//! broker wrote is quoted only when it passes [`quotable`]. An ARN in AWS's
+//! message is replaced with the name of the setting that holds it, so the log
+//! has no account number.
 
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::broker::Answer;
@@ -22,7 +25,12 @@ pub enum Refusal {
     /// The broker could not be reached, or refused.
     Broker(String),
     /// AWS refused, or its answer could not be read.
-    Aws(String),
+    Aws {
+        text: String,
+        /// AWS's message, for this plugin's log only.
+        said: Option<String>,
+        reason: Option<Reason>,
+    },
     /// A fault in this plugin.
     Internal(String),
 }
@@ -30,14 +38,81 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Refusal::Request(m) | Refusal::Broker(m) | Refusal::Aws(m) | Refusal::Internal(m) => {
-                f.write_str(m)
+            Refusal::Request(m)
+            | Refusal::Broker(m)
+            | Refusal::Aws { text: m, .. }
+            | Refusal::Internal(m) => f.write_str(m),
+        }
+    }
+}
+
+/// One of the reasons core has a sentence for. A Scarab older than the field
+/// ignores it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    RoleRefused,
+    ProfileNotFound,
+    /// The trust anchor: AWS's record of Scarab's CA.
+    CaRegistrationNotFound,
+}
+
+impl Reason {
+    /// The reason in AWS's `message`. AWS answers `AccessDeniedException` for
+    /// all three, and only its message tells them apart. `None` for any other
+    /// message, and for one AWS has reworded.
+    fn of(message: &str) -> Option<Self> {
+        let message = message.to_lowercase();
+        [
+            ("unable to assume role", Reason::RoleRefused),
+            ("invalid or empty profile", Reason::ProfileNotFound),
+            // Without the rest of "wasn't found": its apostrophe may change.
+            (
+                "specified trust anchor wasn",
+                Reason::CaRegistrationNotFound,
+            ),
+        ]
+        .into_iter()
+        .find_map(|(text, reason)| message.contains(text).then_some(reason))
+    }
+
+    fn check(self) -> &'static str {
+        match self {
+            Reason::RoleRefused => {
+                "Check that role_arn exists and that its trust policy admits this identity"
             }
+            Reason::ProfileNotFound => "Check that profile_arn exists in region",
+            Reason::CaRegistrationNotFound => "Check that trust_anchor_arn exists in region",
         }
     }
 }
 
 impl Refusal {
+    /// A success of AWS's that holds no session this plugin can use.
+    pub fn unusable(text: String) -> Self {
+        Refusal::Aws {
+            text,
+            said: None,
+            reason: None,
+        }
+    }
+
+    /// Which of core's reasons this is.
+    pub fn reason(&self) -> Option<Reason> {
+        match self {
+            Refusal::Aws { reason, .. } => *reason,
+            _ => None,
+        }
+    }
+
+    /// AWS's message, for the log.
+    pub fn aws_said(&self) -> Option<&str> {
+        match self {
+            Refusal::Aws { said, .. } => said.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The broker's own refusal of `what`, in the exchange that
     /// `exchange_token` is for.
     pub fn from_broker(what: &str, answer: &Answer, exchange_token: &str) -> Self {
@@ -51,7 +126,7 @@ impl Refusal {
 
     /// AWS's refusal of CreateSession for an identity with `settings`, in the
     /// exchange that `exchange_token` is for:
-    /// `AccessDeniedException: <AWS's message>. Check ...`.
+    /// `AccessDeniedException: Check ...`.
     pub fn from_aws(answer: &Answer, settings: &Settings, exchange_token: &str) -> Self {
         let body: Value = serde_json::from_slice(&answer.body).unwrap_or(Value::Null);
         let field = |names: &[&str]| {
@@ -69,25 +144,26 @@ impl Refusal {
             Some(name) => format!("{name}: "),
             None => format!("HTTP {} from AWS, with no error type: ", answer.status),
         };
-        if let Some(message) = field(&["message", "Message"])
-            .and_then(|m| quotable(&without_arns(&one_line(m), settings), exchange_token))
-        {
-            text.push_str(message.trim_end_matches('.'));
-            text.push_str(". ");
-        }
-        text.push_str(match named {
-            Some("AccessDeniedException") => {
-                "Check the trust policy of role_arn, that profile_arn lists the role, and that \
-                 trust_anchor_arn holds Scarab's CA"
+        let message = field(&["message", "Message"]).map(one_line);
+        let reason = message.as_deref().and_then(Reason::of);
+        text.push_str(match (reason, named) {
+            (Some(reason), _) => reason.check(),
+            (None, Some("AccessDeniedException")) => {
+                "Check that profile_arn and trust_anchor_arn exist in region and are enabled, \
+                 that the profile lists role_arn, the role's trust policy, and that the trust \
+                 anchor holds Scarab's CA"
             }
-            Some("ResourceNotFoundException") => {
-                "Check that profile_arn and trust_anchor_arn exist in region"
+            (None, Some("ThrottlingException")) => {
+                "AWS limits CreateSession calls per account and region"
             }
-            Some("ThrottlingException") => "AWS limits CreateSession calls per account and region",
             _ if answer.status >= 500 => "AWS could not serve the request",
             _ => "Check role_arn, profile_arn, trust_anchor_arn and region",
         });
-        Refusal::Aws(text)
+        Refusal::Aws {
+            text,
+            said: message.and_then(|m| quotable(&without_arns(&m, settings), exchange_token)),
+            reason,
+        }
     }
 }
 

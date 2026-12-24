@@ -118,7 +118,7 @@ pub async fn exchange(
         ));
     }
     let document = session::credential_document(&answer.body, OffsetDateTime::now_utc())
-        .map_err(Refusal::Aws)?;
+        .map_err(Refusal::unusable)?;
     Ok(StepCredentialAnswer {
         credential_document: STANDARD.encode(&document.json),
         expires_at: document.expires_at,

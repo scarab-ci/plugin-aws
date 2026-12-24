@@ -109,6 +109,7 @@ async fn step_credential(State(broker): State<Arc<Broker>>, body: Bytes) -> Resp
                 identity_name = %request.identity.name,
                 region = %request.settings.region,
                 error = %refusal,
+                aws_said = refusal.aws_said(),
                 "aws: no session"
             );
             refuse(&refusal)
@@ -119,10 +120,14 @@ async fn step_credential(State(broker): State<Arc<Broker>>, body: Bytes) -> Resp
 fn refuse(refusal: &Refusal) -> Response {
     let status = match refusal {
         Refusal::Request(_) => StatusCode::BAD_REQUEST,
-        Refusal::Broker(_) | Refusal::Aws(_) => StatusCode::BAD_GATEWAY,
+        Refusal::Broker(_) | Refusal::Aws { .. } => StatusCode::BAD_GATEWAY,
         Refusal::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
-    (status, Json(json!({ "error": refusal.to_string() }))).into_response()
+    let mut body = json!({ "error": refusal.to_string() });
+    if let Some(reason) = refusal.reason() {
+        body["reason"] = json!(reason);
+    }
+    (status, Json(body)).into_response()
 }
 
 /// Serve until `shutdown` resolves.

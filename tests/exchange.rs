@@ -152,6 +152,19 @@ impl Stack {
         }
     }
 
+    /// AWS's message on the line the plugin logged for this identity's
+    /// refusal, whose identity is this test's own.
+    fn aws_said(&self) -> Option<String> {
+        let log = log();
+        let line = log
+            .lines()
+            .filter(|l| l.contains(&self.identity_id))
+            .find(|l| l.contains("aws: no session"))
+            .expect("the refusal is in the log");
+        let line: Value = serde_json::from_str(line).unwrap();
+        line["fields"]["aws_said"].as_str().map(String::from)
+    }
+
     /// A new exchange, answered with `sign_reply` and then `replies`.
     async fn exchange(&self, sign_reply: SignReply, replies: Vec<Reply>) -> Answer {
         let exchange = Exchange::new(sign_reply, replies);
@@ -823,7 +836,7 @@ async fn a_refusal_starts_with_awss_error_type() {
         refusal: Some(refusal),
         sends: 1,
     };
-    let denied = "AccessDeniedException: Untrusted certificate. Check the trust policy of role_arn";
+    let denied = "AccessDeniedException: Check that profile_arn and trust_anchor_arn exist";
     let in_body =
         r#"{"__type":"com.amazonaws.x#AccessDeniedException","message":"Untrusted certificate"}"#;
     check(vec![
@@ -841,7 +854,7 @@ async fn a_refusal_starts_with_awss_error_type() {
         row(
             "neither",
             aws(403, body),
-            "HTTP 403 from AWS, with no error type: Untrusted certificate. ",
+            "HTTP 403 from AWS, with no error type: Check ",
         ),
         row(
             "neither, from the broker",
@@ -852,8 +865,55 @@ async fn a_refusal_starts_with_awss_error_type() {
     .await;
 }
 
-/// Kills: a reason core drops because of an ARN's id, or one that shows the
-/// account.
+/// The first three messages are the ones AWS gave on a live install.
+///
+/// Kills: the three causes of one error type given as one, or as each other;
+/// a message this plugin does not know given a reason; AWS's message in what
+/// core gets, or lost from the log.
+#[tokio::test]
+async fn awss_message_picks_the_reason_and_stays_in_the_log() {
+    for (message, reason, check) in [
+        (
+            "Unable to assume role for role_arn",
+            Some("role_refused"),
+            "Check that role_arn exists",
+        ),
+        (
+            "Invalid or empty profile provided.",
+            Some("profile_not_found"),
+            "Check that profile_arn exists",
+        ),
+        (
+            "Specified Trust Anchor wasn't found.",
+            Some("ca_registration_not_found"),
+            "Check that trust_anchor_arn exists",
+        ),
+        (
+            "Untrusted certificate",
+            None,
+            "Check that profile_arn and trust_anchor_arn exist",
+        ),
+    ] {
+        let stack = Stack::start(REQUEST_TIMEOUT).await;
+        let reply = Reply::Aws {
+            status: 403,
+            error_type: Some("AccessDeniedException"),
+            body: json!({ "message": message }).to_string(),
+        };
+        let answer = stack.exchange(SignReply::Leaf, vec![reply]).await;
+        assert_eq!(answer.body["reason"].as_str(), reason, "{message}");
+        let refusal = answer.refusal(502);
+        assert!(
+            refusal.starts_with(&format!("AccessDeniedException: {check}")),
+            "{message}: {refusal}"
+        );
+        assert!(!refusal.contains(message), "{refusal}");
+        assert_eq!(stack.aws_said().as_deref(), Some(message));
+    }
+}
+
+/// Kills: a log that shows the account, or that loses AWS's message because
+/// of an ARN's id.
 #[tokio::test]
 async fn an_arn_in_awss_message_becomes_its_settings_name() {
     let stack = Stack::start(REQUEST_TIMEOUT).await;
@@ -870,16 +930,10 @@ async fn an_arn_in_awss_message_becomes_its_settings_name() {
         error_type: Some("AccessDeniedException"),
         body: json!({ "message": message }).to_string(),
     };
-    let refusal = stack
-        .exchange(SignReply::Leaf, vec![reply])
-        .await
-        .refusal(502);
-    assert!(
-        refusal.starts_with(
-            "AccessDeniedException: trust_anchor_arn may not take role_arn with profile_arn as an \
-             ARN. Check "
-        ),
-        "{refusal}"
+    stack.exchange(SignReply::Leaf, vec![reply]).await;
+    assert_eq!(
+        stack.aws_said().as_deref(),
+        Some("trust_anchor_arn may not take role_arn with profile_arn as an ARN")
     );
 }
 
@@ -900,6 +954,7 @@ async fn a_message_that_quotes_a_secret_is_left_out() {
         refusal.starts_with("AccessDeniedException: Check "),
         "{refusal}"
     );
+    assert_eq!(stack.aws_said(), None);
 
     let text = format!("a bad broker quotes {}", stack.fake.broker_token);
     let refusal = stack
