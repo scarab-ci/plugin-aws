@@ -238,7 +238,8 @@ fetch the credential again before it expires.
   the cluster sets neither, and a call to a regional service fails: the SDK
   has no region.
 - **One AWS identity per Step.** Two would set the same two variables, and
-  Scarab refuses the launch.
+  Scarab refuses the Run when it is created. Scarab 0.29 and older refuse the
+  Step's launch instead.
 - **Nothing else in the Step may offer AWS credentials.** See the next section.
 - **The CLI or SDK has to know `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`.** It
   came with EKS Pod Identity, at the end of 2023. An older one sends no token
