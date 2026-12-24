@@ -452,8 +452,8 @@ Run `aws sts get-caller-identity` in a Step, as above:
   Environments. Run the third check in one of them too.
 
 A refused Step does not start. The Run page says
-`the cloud answered 403 (AccessDeniedException)`. "When it fails", below, says
-where the longer reason is.
+`the cloud answered 403 (AccessDeniedException)`. "When it fails", below,
+says what else the page can say, and where the longer reason is.
 
 ## Regions
 
@@ -480,37 +480,41 @@ AWS's name for the error, such as
 sends it in the `x-amzn-errortype` header. When AWS gave no answer, the page
 says how far the exchange came. Scarab's docs list
 [what it can say](https://thulasi-ram.github.io/scarab-ci/usage/cloud-identities/#when-an-exchange-gives-no-credential).
-The plugin's own words are never on the page, since everyone who can view the
-Run reads it.
+AWS answers 403 `AccessDeniedException` for a role it does not let the identity
+take, a missing profile and a missing trust anchor. The plugin tells them apart
+by AWS's message and sends Scarab one of three fixed reasons. Scarab
+0.29.0 or later adds its own sentence for that reason to the page; an older one
+shows the same line for all three. The plugin's own words and AWS's message are
+never on the page, since everyone who can view the Run reads it.
+
+| AWS's message | Reason | Look at |
+|---|---|---|
+| `Unable to assume role for role_arn` | `role_refused` | that the role exists; its trust policy: `aws:SourceArn`, the CN, and the OU if it pins one |
+| `Invalid or empty profile provided` | `profile_not_found` | that the profile of `profile_arn` exists |
+| `Specified Trust Anchor wasn't found` | `ca_registration_not_found` | that the trust anchor of `trust_anchor_arn` exists |
+| any other | none | the table below |
 
 **The longer reason** is in two logs, which an operator of the server can read:
 
 - Scarab's server log, on the line `the step credential exchange failed`. Each
   backtick is a `'` there.
 - The plugin's log, on the line `aws: no session`, with the identity's id and
-  name.
+  name. Only this one has AWS's message, in `aws_said`.
 
 | The longer reason | Look at |
 |---|---|
 | ``setting `trust_anchor_arn` is in region ...`` | the three region-bound settings have to name one region |
 | ``settings `profile_arn` and `trust_anchor_arn` are in two AWS accounts`` | both ARNs |
-| `AccessDeniedException: Invalid or empty profile provided. ...` | that the profile of `profile_arn` exists |
-| `AccessDeniedException: Specified Trust Anchor wasn't found. ...` | that the trust anchor of `trust_anchor_arn` exists |
-| `AccessDeniedException: Unable to assume role for role_arn. ...` | the role's trust policy: `aws:SourceArn`, the CN, and the OU if it pins one |
-| `AccessDeniedException: ...` with another text | that the profile lists the role; that the trust anchor and the profile are enabled; that the trust anchor holds the current CA |
+| `AccessDeniedException: ...` | what it says to check. When it names no single setting: that the profile lists the role; that the trust anchor and the profile are enabled; that the trust anchor holds the current CA |
 | `ValidationException: ...` | the ARNs |
 | `ThrottlingException: ...` | AWS allows 10 `CreateSession` calls a second per account and region by default |
 | `HTTP <status> from AWS, with no error type: ...` | AWS answered and named no error; the Run page has the status alone |
 | `the broker gave no answer within 10s ...` | the server's network path to `rolesanywhere.<region>.amazonaws.com` |
 | `the broker refused ...` | the text is Scarab's own |
 
-A profile or a trust anchor that does not exist is a 403
-`AccessDeniedException`, the same as a refused trust policy. The Run page shows
-the same line for all three: only the logs have the text that tells them apart.
-
-A reason that comes from AWS starts with AWS's error type. ARNs in AWS's message are replaced with
-the name of the setting that holds them, and the message is left out when it
-could hold part of the signed request.
+A reason that comes from AWS starts with AWS's error type. ARNs in `aws_said`
+are replaced with the name of the setting that holds them, and the message is
+left out when it could hold part of the signed request.
 CloudTrail has a `CreateSession` event with AWS's side.
 
 The plugin sends `CreateSession` once more when the first attempt failed within

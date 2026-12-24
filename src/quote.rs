@@ -6,8 +6,8 @@
 //! hash or a token. Core has the same rule and leaves the plugin's
 //! whole reason out of its log (`crates/scarab-server/src/exec/step_credential.rs` there).
 
-/// The longest text quoted from an answer, in characters: it leaves room
-/// for the error type and what to check in the 300 core keeps.
+/// The longest text quoted from an answer, in characters: a broker's leaves
+/// room for this plugin's words in the 300 core keeps.
 const MAX_QUOTED_CHARS: usize = 140;
 /// The longest run of characters that is not taken for a secret
 /// ([`holds_opaque_run`]). An error type name is held to it too.
