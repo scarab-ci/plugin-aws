@@ -87,6 +87,9 @@ Which conditions the role needs depends on the identity's scope:
 | Environment, or Environment and Project | `aws:SourceArn` and the CN. The OU is an optional second lock |
 | Org or Project | `aws:SourceArn`, the CN **and** the OU. All are required |
 
+The OU says something else for an identity marked usable before approval: see
+["A plan before the approval"](#a-plan-before-the-approval).
+
 An identity whose scope names an Environment is given only in Runs that
 Environment admits, so the CN is enough. Pinning the OU too still refuses the
 credential after a fault in Scarab or a restored database gives it out elsewhere.
@@ -116,7 +119,8 @@ another Org on the same server out.
 
 For any role that can change something, **use an identity at an Environment's
 scope**, or pin the OU to an Environment. The Environment's approvals and its
-rules on refs then stand between a push and the role.
+rules on refs then stand between a push and the role. For an identity marked
+usable before approval only the rules on refs do, so never use one here.
 
 The OU `none` admits every Run that has no Environment and builds the
 repository's own code: any branch, in every Project the identity's scope
@@ -131,7 +135,8 @@ such a role read-only or cache permissions, never deploy permissions.
   get it when you create the identity, so create the role with a placeholder
   that matches nothing and fill it in afterwards.
 - The OU is the Environment's id, from
-  `GET /v1/orgs/<org>/environments/<name>`.
+  `GET /v1/orgs/<org>/environments/<name>`. For an identity usable before
+  approval it is `before-approval-` and that id.
 
 **3. Profile.** It lists the roles the trust anchor may give out. Use the trust
 anchor's region and account.
@@ -412,6 +417,39 @@ A trust anchor and a profile belong to one account, and AWS's docs describe them
 giving out roles of that account. So set up both in each account, every trust
 anchor from the same `ca.pem`.
 
+### A plan before the approval
+
+This needs Scarab 0.33.0 or later on every server. In an Environment with
+approvers, a Step that asks for an identity waits for the approval, so a plan
+would wait too. An org admin can mark an identity **Usable before approval** when
+creating it, at a scope that names an Environment. Use two identities and two
+roles, and never the marked one for the apply:
+
+| Cloud identity | Marked | Role | OU in its certificate |
+|---|---|---|---|
+| `tofu-plan` | yes | reads only | `before-approval-<Environment id>` |
+| `tofu-apply` | no | changes the account | `<Environment id>` |
+
+The role for the plan has this in its trust policy, beside `aws:SourceArn`:
+
+```json
+"StringEquals": {
+  "aws:PrincipalTag/x509Subject/CN": "<id of tofu-plan>",
+  "aws:PrincipalTag/x509Subject/OU": "before-approval-<Environment id>"
+}
+```
+
+The role for the apply pins the id of `tofu-apply` and the plain Environment id.
+AWS then refuses it the plan's certificate, whose CN and OU are others. Compare
+with `StringEquals`: a `StringLike` on `*<Environment id>` matches both forms.
+
+Anyone who can push to a ref the Environment allows can use the plan's role with
+nobody asked. It reads the state, and the state can hold secrets. Scarab's docs
+have [the whole Pipeline and what the mark gives
+up](https://thulasi-ram.github.io/scarab-ci/usage/cloud-identities/#plan-before-approval-apply-after-it).
+
+We have not tried this form of the OU against AWS.
+
 ### One role per repository for a push to ECR
 
 Scarab's [build library](https://github.com/scarab-ci/image) asks for a cloud
@@ -556,6 +594,8 @@ Do these in a sandbox AWS account, then correct this README and
 - Run it again with another id in the second role's `sts:SourceIdentity`
   condition, and expect AWS to refuse it. AWS's docs say that the key is in the
   request of a chained role. We have not seen it.
+- Take the plan's role of "A plan before the approval" with a marked identity, and
+  expect AWS to refuse its certificate for the apply's role.
 - Confirm the error types AWS gives for a request it cannot read and for too
   many calls. AWS's page for `CreateSession` lists none, so
   `ValidationException` and `ThrottlingException` in "When it fails" and in
