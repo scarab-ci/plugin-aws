@@ -8,8 +8,9 @@ so no AWS key is stored in Scarab, and AWS never calls your server.
 Status: tried on one live install against AWS, in December 2026. The identity
 that a role names got the role, and still had it after 1000 seconds in a Step.
 AWS refused another identity of the same Environment, a Run with no Environment,
-a missing profile and a missing trust anchor. Read "Not checked yet", below,
-before you give the plugin a role that can change something.
+a missing profile and a missing trust anchor. A plan before the approval, one
+identity with a target per account, and a push to ECR work too. Read "Not checked
+yet", below, before you give the plugin a role that can change something.
 
 It needs Scarab 0.26.0 or later on every server of the install.
 
@@ -447,8 +448,6 @@ Anyone who can push to a ref the Environment allows can use the plan's role with
 nobody asked. It reads the state, and the state can hold secrets. Scarab's docs
 have [the whole Pipeline and what the mark gives
 up](https://thulasi-ram.github.io/scarab-ci/usage/cloud-identities/#plan-before-approval-apply-after-it).
-
-We have not tried this form of the OU against AWS.
 
 ### One role per repository for a push to ECR
 
