@@ -218,6 +218,61 @@ NetworkPolicy.
 
    Until then every Run gets `AccessDeniedException`.
 
+## Verify a release
+
+The image of a release is signed with
+[cosign](https://docs.sigstore.dev/cosign/), and has a build provenance (which
+workflow built it, from which commit) and an SBOM for each platform. They help
+you check that what you install is what this repository built. They do not say
+that it has no bugs.
+
+Releases up to `v0.1.2` have a build provenance, and no signature or SBOM: on them
+only the `gh` command works.
+
+There is no public key to fetch. The signature's certificate names the workflow
+file and the tag it ran for, and GitHub vouches for both:
+
+| | |
+|---|---|
+| Identity | `https://github.com/scarab-ci/plugin-aws/.github/workflows/image.yml@refs/tags/v<version>` |
+| Issuer | `https://token.actions.githubusercontent.com` |
+
+Use cosign 3.1.7 or later:
+
+```sh
+VERSION=X.Y.Z
+DIGEST=$(docker buildx imagetools inspect "ghcr.io/scarab-ci/plugin-aws:$VERSION" --format '{{.Manifest.Digest}}')
+
+cosign verify "ghcr.io/scarab-ci/plugin-aws@$DIGEST" \
+  --certificate-identity "https://github.com/scarab-ci/plugin-aws/.github/workflows/image.yml@refs/tags/v$VERSION" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Add `--certificate-github-workflow-sha <commit>`, with the commit you install
+`manifest.json` at, to check that the image was built from the same one. Then
+install the image by the digest you checked.
+
+The provenance and the SBOMs need the [GitHub CLI](https://cli.github.com/),
+signed in:
+
+```sh
+gh attestation verify "oci://ghcr.io/scarab-ci/plugin-aws@$DIGEST" \
+  --repo scarab-ci/plugin-aws \
+  --cert-identity "https://github.com/scarab-ci/plugin-aws/.github/workflows/image.yml@refs/tags/v$VERSION"
+```
+
+Add `--predicate-type https://cyclonedx.org/bom` to check the SBOMs instead, and
+`--format json` to get their text.
+
+Images of main (`edge`, `sha-<commit>`) are signed too, with `@refs/heads/main`
+at the end of the identity. A release is built again from the same commit, so its
+digest is not the one of `sha-<commit>`. `sha-<commit>` is set before the image
+is signed, and stays when the signing fails. `candidate-v<version>` is a
+release's image before its scan: do not install it.
+
+A release is scanned for known CVEs before its version tag is set, and the newest
+release every Monday (`.github/workflows/image-scan.yml`).
+
 ## Use it in a Step
 
 ```yaml
@@ -602,10 +657,15 @@ Do these in a sandbox AWS account, then correct this README and
 
 ### Release
 
-A `v*` tag publishes the image as that version. An org installs `manifest.json`
-at the tag's commit and the image built from the same commit, so the GitHub
-Release names both: the commit, and the digest from the summary of the tag's
-`image` workflow run.
+A `v*` tag publishes the image as that version: the tag's `image` workflow run
+builds, scans and signs it, and then sets the version tags and `latest`. When
+the scan finds a critical CVE with a fix, or a base image past its end of life,
+the run fails and no version tag is set. Fix it on `main` and tag the next
+version.
+
+An org installs `manifest.json` at the tag's commit and the image built from the
+same commit, so the GitHub Release names both: the commit, and the digest from
+the summary of that run. Make it when the run is green.
 
 `minimum_scarab_version` in `manifest.json` and the tag of `scarab-plugin` in
 `Cargo.toml` name the same Scarab release, the oldest one that can read the

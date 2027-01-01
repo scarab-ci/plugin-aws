@@ -1,12 +1,16 @@
 # Security
 
 Report a vulnerability in private: on this repository's **Security** tab,
-**Report a vulnerability**. Please do not open a public issue for one, and do
-not put a credential in a report.
+[**Report a vulnerability**](https://github.com/scarab-ci/plugin-aws/security/advisories/new).
+Please do not open a public issue for one, and do not put a credential in a
+report.
 
 A report helps most when it names the plugin's version or image digest, the
 Scarab release, and the steps.
 
-Fixes go into the latest release. A flaw in Scarab itself, for example in the
-broker or in the certificates it signs, can be reported here too: the
-maintainers are the same.
+Fixes go into a new release, and older releases are not patched. A flaw in
+Scarab itself, for example in the broker or in the certificates it signs, goes to
+[Scarab's repository](https://github.com/thulasi-ram/scarab-ci/security/advisories/new).
+
+[Verify a release](README.md#verify-a-release) says how to check where the
+image comes from and what is in it.
